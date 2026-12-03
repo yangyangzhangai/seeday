@@ -1,5 +1,7 @@
 # Seeday 会员制度现行规格（As-Is）
 
+2026-12-03: StoreKit purchases attach the authenticated Supabase UUID. Verified original transactions are bound once per Apple environment. Restores require the same account. Old tokenless sandbox transactions require fresh test purchases.
+
 > DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/profile/README.md
 > 最后更新：2026-07-17
 > 适用范围：当前主干（Web + Capacitor iOS）

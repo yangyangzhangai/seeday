@@ -104,6 +104,7 @@ export function clearLocalDomainStores(scope?: StorageScope): void {
   useAnnotationStore.setState((state) => ({
     annotations: [],
     currentAnnotation: null,
+    lastSuggestionTime: 0,
     lastFetchedAt: null,
     todayStats: {
       date: toLocalDateStr(Date.now()),

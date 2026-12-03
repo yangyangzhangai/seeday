@@ -1,5 +1,7 @@
 <!-- DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/AI_USAGE_INVENTORY.md -> src/api/README.md -->
 
+2026-12-03: IAP activation and restore require the Apple transaction appAccountToken to match the authenticated user and the atomic ownership claim to succeed. Apply scripts/iap_subscription_owners.sql before deploying. Conflict returns 409; ledger unavailable returns 503.
+
 # API Serverless Guide
 
 `api/*` 是 Vercel Serverless Functions，负责在服务端持有密钥并调用第三方模型。
@@ -25,7 +27,7 @@
 | `POST` | `/api/delete-account` | `delete-account.ts` | `{ ok: true }` |
 | `POST` | `/api/plant-generate` | `plant-generate.ts` | `{ success, status, plant, diaryStatus?, message? }` |
 | `GET` | `/api/plant-history` | `plant-history.ts` | `{ success, records }` |
-| `POST` | `/api/plant-asset-telemetry` | `plant-asset-telemetry.ts` | `{ success, id }` (`{ success: false, skipped: true }` when table not provisioned) |
+| `POST` | `/api/plant-asset-telemetry` | `live-input-telemetry.ts`（`vercel.json` 兼容重写，按事件类型或旧请求字段进入植物素材分支） | `{ success, id }` (`{ success: false, skipped: true }` when table not provisioned) |
 | `POST` | `/api/live-input-telemetry` | `live-input-telemetry.ts` | `{ success, id }` |
 | `GET` | `/api/live-input-telemetry` | `live-input-telemetry.ts` | default: `{ success, summary, byInternalKind, correctionPaths, topReasons, byLang, plantFallbackLevels, diaryStickerActions, series, recentEvents }`; when `module=user_analytics`: `{ overview, dailySeries, retention, generatedAt }` or `{ found, user }` (`type=user_lookup`); when `module=holiday_check`: `{ isFreeDay, reason, name? }` |
 | `POST` | `/api/subscription` | `subscription.ts` | iap: `{ success, plan, isPlus, expiresAt, verificationEnvironment }`; stripe checkout: `{ success, checkoutUrl }`; stripe finalize: `{ success, plan, isPlus, expiresAt, verificationEnvironment }` |

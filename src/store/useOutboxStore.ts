@@ -76,7 +76,7 @@ type ReportOutboxEntry = {
 type AnnotationOutboxEntry = {
   id: string;
   kind: 'annotation.insert';
-  payload: { annotation: AIAnnotation };
+  payload: { annotation: AIAnnotation; ownerId?: string };
   attempts: number;
   consecutiveFailures: number;
   status: 'pending' | 'cooldown' | 'failed';
@@ -87,7 +87,7 @@ type AnnotationOutboxEntry = {
 type AnnotationOutcomeOutboxEntry = {
   id: string;
   kind: 'annotation.outcome';
-  payload: { annotationId: string; accepted: boolean };
+  payload: { annotationId: string; accepted: boolean; ownerId?: string };
   attempts: number;
   consecutiveFailures: number;
   status: 'pending' | 'cooldown' | 'failed';
@@ -200,6 +200,7 @@ async function executeReportEntry(entry: ReportOutboxEntry, userId: string): Pro
 }
 
 async function executeAnnotationEntry(entry: AnnotationOutboxEntry, userId: string): Promise<void> {
+  if (entry.payload.ownerId && entry.payload.ownerId !== userId) throw new Error('annotation_account_mismatch');
   const { error } = await supabase
     .from('annotations')
     .upsert([toDbAnnotation(entry.payload.annotation, userId)], { onConflict: 'id' });
@@ -207,6 +208,7 @@ async function executeAnnotationEntry(entry: AnnotationOutboxEntry, userId: stri
 }
 
 async function executeAnnotationOutcomeEntry(entry: AnnotationOutcomeOutboxEntry, userId: string): Promise<void> {
+  if (entry.payload.ownerId && entry.payload.ownerId !== userId) throw new Error('annotation_account_mismatch');
   const { error } = await supabase
     .from('annotations')
     .update({ suggestion_accepted: entry.payload.accepted })

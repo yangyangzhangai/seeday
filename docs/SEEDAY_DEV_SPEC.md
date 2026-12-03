@@ -242,7 +242,7 @@ AI 规则：
 ✅ 所有 Web 资源必须在 build 时打包进 App Bundle
 ```
 
-### 4.7.3 🔴 Guideline 2.3.1(a) — 禁止隐藏/休眠功能
+### 4.7.3 🔴 Guideline 2.5.19 — 禁止隐藏/休眠功能
 
 Apple 原文：“请勿在 App 中包含隐藏、休眠或未记录的功能。所有新的特性、功能和产品变更内容都必须在 App Store Connect 的‘审核备注’中予以详细描述。”
 
@@ -588,7 +588,7 @@ npx supabase secrets set DEEPSEEK_API_KEY=xxx OPENAI_API_KEY=xxx GEMINI_API_KEY=
 🔴 不允许 Zustand persist 直接使用 localStorage（iOS 会丢数据，必须用 capacitorStorage 适配器）
 🔴 不允许硬编码 API 地址（必须通过环境变量或 src/api/client.ts 统一管理）
 🔴 不允许使用 eval() 或 new Function() 执行动态代码（Apple 2.5.2 禁止）
-🔴 不允许在生产代码中保留“调试模式”“开发员模式”等隐藏功能（Apple 2.3.1(a) 禁止）
+🔴 不允许在生产代码中保留“调试模式”“开发员模式”等隐藏功能（Apple 2.5.19）
 🔴 不允许硬编码 IPv4 地址（Apple 2.5.5 要求 IPv6 兼容）
 🔴 不允许使用未经审查的第三方 Capacitor 插件（必须检查私有 API 风险）
 ```

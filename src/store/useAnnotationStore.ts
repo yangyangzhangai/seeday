@@ -51,6 +51,21 @@ import { readLegacyPersistedState } from './persistMigrationHelpers';
 import { createScopedJSONStorage } from './scopedPersistStorage';
 import { useOutboxStore } from './useOutboxStore';
 
+// Subscribe lazily because the auth and domain stores initialize each other.
+let accountEpoch = 0;
+let observingAccount = false;
+function captureAnnotationAccount() {
+  if (!observingAccount) {
+    useAuthStore.subscribe((next, previous) => {
+      if (next.user?.id !== previous.user?.id) accountEpoch++;
+    });
+    observingAccount = true;
+  }
+  const epoch = accountEpoch;
+  const id = useAuthStore.getState().user?.id;
+  return { id, current: () => accountEpoch === epoch && useAuthStore.getState().user?.id === id };
+}
+
 const MAX_TODAY_EVENTS = 150;
 
 function toTimestampMs(value: unknown): number | null {
@@ -272,6 +287,7 @@ export const useAnnotationStore = create<AnnotationStore>()(
           return;
         }
 
+        const account = captureAnnotationAccount();
         try {
           // 准备用户上下文
           const todayEvents = get().todayStats.events;
@@ -474,6 +490,7 @@ export const useAnnotationStore = create<AnnotationStore>()(
             lang: (i18n.language?.split('-')[0] || 'en') as 'zh' | 'en' | 'it',
             aiMode,
           });
+          if (!account.current()) return;
           const debugAiMode = response.debugAiMode || aiMode;
 
           // 先创建 id，后续同步需要
@@ -559,17 +576,20 @@ export const useAnnotationStore = create<AnnotationStore>()(
 
           // 异步同步到云端
           const session = await getSupabaseSession();
+          if (!account.current() || (session && session.user.id !== account.id)) return;
           if (session) {
             const { error: insertError } = await supabase
               .from('annotations')
               .insert([toDbAnnotation(annotation, session.user.id)]);
+            if (!account.current()) return;
             if (insertError) {
               if (import.meta.env.DEV) {
                 console.error('[Annotation] 云端同步失败:', insertError);
               }
               useOutboxStore.getState().enqueue({
                 kind: 'annotation.insert',
-                payload: { annotation },
+                consecutiveFailures: 0,
+                payload: { annotation, ownerId: session.user.id },
               });
             } else {
               set({
@@ -645,11 +665,14 @@ export const useAnnotationStore = create<AnnotationStore>()(
             : get().activeRecoveryBonus,
         });
 
+        const account = captureAnnotationAccount();
         const session = await getSupabaseSession();
+        if (!account.current() || (session && session.user.id !== account.id)) return;
         if (!session) {
           useOutboxStore.getState().enqueue({
             kind: 'annotation.outcome',
-            payload: { annotationId, accepted },
+            consecutiveFailures: 0,
+            payload: { annotationId, accepted, ownerId: account.id },
           });
           return;
         }
@@ -660,10 +683,12 @@ export const useAnnotationStore = create<AnnotationStore>()(
           .eq('id', annotationId)
           .eq('user_id', session.user.id);
 
+        if (!account.current()) return;
         if (error) {
           useOutboxStore.getState().enqueue({
             kind: 'annotation.outcome',
-            payload: { annotationId, accepted },
+            consecutiveFailures: 0,
+            payload: { annotationId, accepted, ownerId: account.id },
           });
           if (import.meta.env.DEV) {
             console.error('[Annotation] suggestion outcome sync failed:', error);
@@ -819,8 +844,9 @@ export const useAnnotationStore = create<AnnotationStore>()(
        * 从云端拉取历史批注
        */
       fetchAnnotations: async () => {
+        const account = captureAnnotationAccount();
         const session = await getSupabaseSession();
-        if (!session) return;
+        if (!session || !account.current() || session.user.id !== account.id) return;
 
         const { data, error } = await supabase
           .from('annotations')
@@ -829,6 +855,7 @@ export const useAnnotationStore = create<AnnotationStore>()(
           .order('created_at', { ascending: false });
 
         if (!error && data) {
+          if (!account.current()) return;
           const cloudAnnotations: AIAnnotation[] = data.map(fromDbAnnotation);
           const cloudIds = new Set(cloudAnnotations.map((annotation) => annotation.id));
           const localPending = get().annotations.filter((annotation) => !annotation.syncedToCloud && !cloudIds.has(annotation.id));
@@ -840,6 +867,8 @@ export const useAnnotationStore = create<AnnotationStore>()(
        * 同步本地批注到云端
        */
       syncLocalAnnotations: async (userId: string) => {
+        const account = captureAnnotationAccount();
+        if (account.id !== userId) return;
         const pendingAnnotations = get().annotations.filter((a) => !a.syncedToCloud);
         if (pendingAnnotations.length === 0) return;
 
@@ -848,6 +877,7 @@ export const useAnnotationStore = create<AnnotationStore>()(
         const { error } = await supabase
           .from('annotations')
           .upsert(localAnnotations, { onConflict: 'id' });
+        if (!account.current()) return;
 
         if (!error) {
           const syncedIds = new Set(pendingAnnotations.map((a) => a.id));

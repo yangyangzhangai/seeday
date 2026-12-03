@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-03 · B 角色送审审核修复
+
+- 遥测报表只接受服务端控制的管理员角色或允许名单。客户端导航也移除了对用户可编辑角色的信任。
+- 批注生成、历史拉取、写回及新入队的离线重试校验账号归属。切换账号后，旧请求即使在切回原账号后返回也会被丢弃。
+- StoreKit 购买携带当前账号标识。服务端验证苹果交易，再按环境和原始交易号绑定唯一账号。恢复购买要求归属一致。没有历史正式付费订单，旧的无标识沙盒订单需重新购买测试。
+- 最终筛选版本验证：111 个测试文件、866 项测试全部通过。lint:all、状态一致性检查和 iOS Web 资源构建通过。独立 App TypeScript 检查此前仍有诊断；Xcode Archive 和 Sandbox 实购、恢复待核验。
+- 审核前改动取舍：保留换号清理及过期回包防护，把 A → B → A 的回归用例独立保存。移除固定一小时建议冷却及配套 SQL，沿用原有自适应频率和用户主动索取建议的处理方式。
+- 发布顺序：先应用 `scripts/iap_subscription_owners.sql`，再部署后端和新 iOS 包。
+
 ## 2026-10-29 - Fix server compilation and shared annotation parser compatibility
 
 - Removed browser-only debug logging from the shared annotation parser so invalid model output can return null or continue fallback parsing in Node. Added a native Node ESM regression for malformed JSON, invalid output and valid extraction.

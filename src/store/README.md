@@ -1,5 +1,7 @@
 # Store Layer Guide
 
+2026-12-03: Pending annotation reads, writes and retries are scoped to the originating account epoch, including A-to-B-to-A switches.
+
 `src/store/*` 是 Zustand 状态层，负责页面状态、数据同步编排、以及本地持久化策略。
 
 ## 当前 store 列表

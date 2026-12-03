@@ -26,6 +26,7 @@ interface SubscriptionRequestBody {
 }
 
 interface AppleTransactionPayload {
+  appAccountToken?: string;
   productId?: string;
   expiresDate?: number | string;
   revocationDate?: number | string;
@@ -284,7 +285,25 @@ export async function fetchAppleTransactionAcrossEnvironments(
   return null;
 }
 
+export async function confirmIapOwner(
+  payload: AppleTransactionPayload, userId: string, transactionId: string, env: string,
+  claim: (args: { p_environment: string; p_original_id: string; p_user_id: string }) =>
+    PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<void> {
+  if (payload.appAccountToken?.toLowerCase() !== userId.toLowerCase()
+    || !payload.originalTransactionId || payload.transactionId !== transactionId) {
+    throw new Error('iap_account_mismatch');
+  }
+  const { data: owned, error } = await claim({
+    p_environment: env, p_original_id: payload.originalTransactionId, p_user_id: userId,
+  });
+  if (error) throw new Error('iap_ownership_unavailable');
+  if (owned !== true) throw new Error('iap_account_mismatch');
+}
+
 async function verifyIapMembership(params: {
+  userId: string;
+  adminClient: RequestAdminClient;
   transactionId: string;
   productId: string;
   planType: PlanType;
@@ -295,24 +314,6 @@ async function verifyIapMembership(params: {
     productId: params.productId,
     planType: params.planType,
   });
-
-  const bypass = process.env.APPLE_IAP_VERIFY_BYPASS === 'true';
-  const isProduction = process.env.VERCEL_ENV === 'production' || process.env.NODE_ENV === 'production';
-  if (bypass && isProduction) {
-    throw new Error('APPLE_IAP_VERIFY_BYPASS must be false in production');
-  }
-  if (bypass) {
-    logSubscriptionDebug('[IAP] bypass mode enabled, skipping Apple verification');
-    const defaultExpire = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    return {
-      plan: 'plus',
-      expiresAt: defaultExpire,
-      productId: params.productId,
-      transactionId: params.transactionId,
-      originalTransactionId: params.originalTransactionId,
-      environment: 'unknown',
-    };
-  }
 
   const allowedBundleIds = bundleIdsForVerification();
   const allowedProductIds = productIdsByPlan(params.planType);
@@ -340,7 +341,7 @@ async function verifyIapMembership(params: {
       }
       const candidate = source.payload;
       logSubscriptionDebug('[IAP] Apple payload bundleId:', candidate.bundleId, 'productId:', candidate.productId);
-      if (candidate.bundleId && !allowedBundleIds.includes(candidate.bundleId)) {
+      if (!candidate.bundleId || !allowedBundleIds.includes(candidate.bundleId)) {
         throw new Error(`Bundle ID mismatch: ${candidate.bundleId}`);
       }
       payload = candidate;
@@ -365,6 +366,9 @@ async function verifyIapMembership(params: {
     console.error('[IAP] product mismatch — got:', payload.productId, 'allowed:', allowedProductIds);
     throw new Error('Purchased product does not match requested plan');
   }
+
+  await confirmIapOwner(payload, params.userId, params.transactionId, env,
+    (args) => params.adminClient.rpc('claim_iap_subscription', args));
 
   const isActive = isActiveSubscription(payload);
   logSubscriptionDebug('[IAP] verification success — isActive:', isActive, 'env:', env);
@@ -650,6 +654,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       }
 
       membership = await verifyIapMembership({
+        userId: auth.user.id,
+        adminClient: auth.adminClient,
         transactionId,
         productId,
         planType,
@@ -699,6 +705,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       message,
       stackTop: error instanceof Error ? error.stack?.split('\n').slice(0, 3).join('\n') : undefined,
     });
+    if (message === 'iap_account_mismatch') return jsonError(res, 409, message);
+    if (message === 'iap_ownership_unavailable') return jsonError(res, 503, message);
     jsonError(res, 400, 'Subscription operation failed', message);
   }
 }

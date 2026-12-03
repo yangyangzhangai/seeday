@@ -154,9 +154,7 @@ function csvToSet(raw: string | undefined): Set<string> {
 export function isLiveInputAdminUser(user: User): boolean {
   if (
     hasAdminRole(user.app_metadata?.role)
-    || hasAdminRole(user.user_metadata?.role)
     || hasAdminRole(user.app_metadata?.roles)
-    || hasAdminRole(user.user_metadata?.roles)
   ) {
     return true;
   }

@@ -22,9 +22,9 @@ Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screensho
 
 ### 2.1 AI 相关供应商
 
-- DeepSeek（中文批注、输入分类、中文待办拆解、魔法笔）
-- OpenAI（英/意批注、完整日记、短洞察、画像提取、植物观察日记）
-- Google Gemini（英/意待办拆解）
+- 源码默认路由下，中、英、意三语的八项第三方 AI 能力均使用 DeepSeek。完整日记默认使用 `deepseek-v4-pro`，其他能力默认使用 `deepseek-flash`。
+- 只有 `AI_PROVIDER_MODE=legacy` 启用旧路由。英/意批注、完整日记、短洞察、画像提取及植物观察走 OpenAI，英/意待办拆解走 Gemini，其余保留 DeepSeek。
+- 申报以实际生产部署启用的模式和用户数据外发证据为准。核对源码 [AI 路由](../src/server/ai-routing.ts) 与 [官方条款矩阵](APPLE_REVIEW_CLAUSE_MATRIX.md)。
 - Qwen、智谱与 Chutes 已退出运行时；当前没有跨供应商自动兜底
 - 现行模型、调用入口、发送数据范围与留存证据边界统一见 `docs/AI_USAGE_INVENTORY.md`
 

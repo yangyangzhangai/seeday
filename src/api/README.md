@@ -1,5 +1,7 @@
 <!-- DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> api/README.md -> docs/AI_USAGE_INVENTORY.md -->
 
+2026-12-03: IAP activate/restore can return 409 for an account mismatch or 503 when ownership cannot be checked.
+
 # Frontend API Module
 
 ## Entry

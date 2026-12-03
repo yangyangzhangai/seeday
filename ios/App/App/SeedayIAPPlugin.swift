@@ -32,6 +32,11 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
 
+        guard let rawToken = call.getString("appAccountToken"), let token = UUID(uuidString: rawToken) else {
+            call.reject("authentication_required")
+            return
+        }
+
         Task {
             do {
                 let products = try await Product.products(for: [productId])
@@ -40,7 +45,7 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
                     return
                 }
 
-                let result = try await product.purchase()
+                let result = try await product.purchase(options: [.appAccountToken(token)])
                 switch result {
                 case .success(let verification):
                     switch verification {
@@ -70,12 +75,21 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
     // MARK: - restorePurchases
 
     @objc func restorePurchases(_ call: CAPPluginCall) {
+        guard let rawToken = call.getString("appAccountToken"), let token = UUID(uuidString: rawToken) else {
+            call.reject("authentication_required")
+            return
+        }
+        let shouldSync = call.getBool("sync") ?? false
         Task {
+            if shouldSync {
+                do { try await AppStore.sync() }
+                catch { call.reject("restore_failed"); return }
+            }
             var latestTransaction: Transaction? = nil
             var latestDate = Date.distantPast
 
             for await result in Transaction.currentEntitlements {
-                if case .verified(let transaction) = result {
+                if case .verified(let transaction) = result, transaction.appAccountToken == token {
                     if transaction.purchaseDate > latestDate {
                         latestDate = transaction.purchaseDate
                         latestTransaction = transaction

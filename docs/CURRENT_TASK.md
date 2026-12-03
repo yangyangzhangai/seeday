@@ -1,6 +1,8 @@
 # CURRENT TASK (Session Resume Anchor)
 
-Last Updated: 2026-10-29
+2026-12-03: Local fixes for B-01 through B-03. Apply scripts/iap_subscription_owners.sql before backend rollout and rebuild iOS. Sandbox purchase/restore and device account switching remain release checks.
+
+Last Updated: 2026-12-03
 Owner: current working session
 
 Session Notes:

@@ -1,7 +1,7 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> api/README.md
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildAppleApiToken, fetchAppleTransactionAcrossEnvironments } from './subscription.js';
+import { confirmIapOwner, buildAppleApiToken, fetchAppleTransactionAcrossEnvironments } from './subscription.js';
 
 function decodeBase64Url(value: string): Buffer {
   return Buffer.from(value, 'base64url');
@@ -67,5 +67,23 @@ describe('buildAppleApiToken', () => {
     expect(String(fetchMock.mock.calls[1][0])).toContain('https://api.storekit-sandbox.apple.com/');
     expect(result?.environment).toBe('sandbox');
     expect(result?.payload.transactionId).toBe('sandbox-transaction');
+  });
+});
+
+describe('Apple subscription ownership', () => {
+  const tx = { appAccountToken: 'abc', originalTransactionId: 'original', transactionId: 'renewal' };
+  it('checks the verified account before recording ownership', async () => {
+    const claim = vi.fn();
+    await expect(confirmIapOwner(tx, 'other', 'renewal', 'sandbox', claim)).rejects.toThrow('iap_account_mismatch');
+    expect(claim).not.toHaveBeenCalled();
+  });
+  it('requires a matching ledger entry and fails closed on database errors', async () => {
+    const claim = vi.fn().mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: false })
+      .mockResolvedValueOnce({ error: {} });
+    const verifyOwner = () => confirmIapOwner(tx, 'abc', 'renewal', 'sandbox', claim);
+    await expect(verifyOwner()).resolves.toBeUndefined();
+    expect(claim).toHaveBeenCalledWith({ p_original_id: 'original', p_environment: 'sandbox', p_user_id: 'abc' });
+    await expect(verifyOwner()).rejects.toThrow('iap_account_mismatch');
+    await expect(verifyOwner()).rejects.toThrow('iap_ownership_unavailable');
   });
 });

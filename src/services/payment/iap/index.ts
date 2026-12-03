@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/MEMBERSHIP_SPEC.md
+import { getSupabaseSession } from '../../../lib/supabase-utils';
 import { callSubscriptionAPI, isApiClientError } from '../../../api/client';
 import { formatUserFacingDiagnostic, logDiagnostic } from '../../../lib/diagnostics';
 import type { PaymentActionResult, PaymentPlan, PaymentPlanType } from '../types';
@@ -23,8 +24,8 @@ interface IapTransactionLike {
 }
 
 interface IapBridge {
-  purchaseProduct?: (params: { productId: string }) => Promise<IapTransactionLike | null | undefined>;
-  restorePurchases?: () => Promise<
+  purchaseProduct?: (params: { productId: string; appAccountToken: string }) => Promise<IapTransactionLike | null | undefined>;
+  restorePurchases?: (options: { appAccountToken: string; sync: boolean }) => Promise<
     IapTransactionLike
     | { transactions?: IapTransactionLike[] }
     | null
@@ -64,7 +65,7 @@ async function callNativeBridge(
   const startedAt = Date.now();
   logDiagnostic('info', 'iap.native_bridge.start', {
     methodName,
-    options,
+    productId: options?.productId,
     pluginIds: NATIVE_PLUGIN_IDS,
   });
   const capacitor = readCapacitorRuntime();
@@ -139,8 +140,8 @@ function getBridge(): IapBridge | null {
       const raw = await callNativeBridge('purchaseProduct', params as unknown as Record<string, unknown>);
       return raw as IapTransactionLike | null | undefined;
     },
-    restorePurchases: async () => {
-      const raw = await callNativeBridge('restorePurchases');
+    restorePurchases: async (options) => {
+      const raw = await callNativeBridge('restorePurchases', options);
       return raw as
         | IapTransactionLike
         | { transactions?: IapTransactionLike[] }
@@ -255,18 +256,18 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
   });
 }
 
-async function runBridgePurchase(plan: PaymentPlanType): Promise<IapTransactionLike | null> {
+async function runBridgePurchase(plan: PaymentPlanType, appAccountToken: string): Promise<IapTransactionLike | null> {
   const bridge = getBridge();
   if (!bridge?.purchaseProduct) return null;
   const productId = IAP_PRODUCT_IDS[plan];
-  const raw = await bridge.purchaseProduct({ productId });
+  const raw = await bridge.purchaseProduct({ productId, appAccountToken });
   return normalizeTransaction(raw, productId);
 }
 
-async function runBridgeRestore(): Promise<IapTransactionLike | null> {
+async function runBridgeRestore(appAccountToken: string, sync = false): Promise<IapTransactionLike | null> {
   const bridge = getBridge();
   if (!bridge?.restorePurchases) return null;
-  const restored = await bridge.restorePurchases();
+  const restored = await bridge.restorePurchases({ appAccountToken, sync });
   if (!restored) return null;
   if ('transactionId' in restored) {
     if (!isSupportedProductId(restored.productId)) return null;
@@ -283,11 +284,11 @@ async function runBridgeRestore(): Promise<IapTransactionLike | null> {
   return latest ? normalizeTransaction(latest, latest.productId || IAP_PRODUCT_IDS.monthly) : null;
 }
 
-async function runBridgePurchaseWithRecovery(plan: PaymentPlanType): Promise<IapTransactionLike | null> {
+async function runBridgePurchaseWithRecovery(plan: PaymentPlanType, appAccountToken: string): Promise<IapTransactionLike | null> {
   const startedAt = Date.now();
   logDiagnostic('info', 'iap.purchase.start', { plan });
   try {
-    const purchased = await withTimeout(runBridgePurchase(plan), PURCHASE_BRIDGE_TIMEOUT_MS, 'purchaseProduct');
+    const purchased = await withTimeout(runBridgePurchase(plan, appAccountToken), PURCHASE_BRIDGE_TIMEOUT_MS, 'purchaseProduct');
     if (purchased) {
       logDiagnostic('info', 'iap.purchase.success', {
         plan,
@@ -310,7 +311,7 @@ async function runBridgePurchaseWithRecovery(plan: PaymentPlanType): Promise<Iap
   }
 
   try {
-    const restored = await withTimeout(runBridgeRestore(), RESTORE_BRIDGE_TIMEOUT_MS, 'restorePurchases');
+    const restored = await withTimeout(runBridgeRestore(appAccountToken), RESTORE_BRIDGE_TIMEOUT_MS, 'restorePurchases');
     logDiagnostic(restored ? 'info' : 'warn', 'iap.purchase.restore_fallback.done', {
       plan,
       elapsedMs: Date.now() - startedAt,
@@ -359,7 +360,9 @@ export async function finalizePendingCheckout(): Promise<PaymentActionResult> {
 export async function purchase(plan: PaymentPlanType): Promise<PaymentActionResult> {
   const startedAt = Date.now();
   try {
-    const transaction = await runBridgePurchaseWithRecovery(plan);
+    const session = await getSupabaseSession();
+    if (!session) return { success: false, code: 'auth_required' };
+    const transaction = await runBridgePurchaseWithRecovery(plan, session.user.id);
     if (!transaction) {
       return { success: false, code: 'iap_client_not_ready', message: 'iap_client_not_ready' };
     }
@@ -413,7 +416,9 @@ export async function purchase(plan: PaymentPlanType): Promise<PaymentActionResu
 
 export async function restorePurchase(): Promise<PaymentActionResult> {
   try {
-    const transaction = await withTimeout(runBridgeRestore(), RESTORE_BRIDGE_TIMEOUT_MS, 'restorePurchases');
+    const session = await getSupabaseSession();
+    if (!session) return { success: false, code: 'auth_required' };
+    const transaction = await withTimeout(runBridgeRestore(session.user.id, true), RESTORE_BRIDGE_TIMEOUT_MS, 'restorePurchases');
     if (!transaction) {
       return { success: false, code: 'iap_client_not_ready', message: 'iap_client_not_ready' };
     }

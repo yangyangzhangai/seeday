@@ -58,7 +58,7 @@ src/
 - `api/delete-account.ts`：账号与用户业务数据删除。
 - `api/plant-generate.ts`：植物生成。
 - `api/plant-history.ts`：植物历史。
-- `api/plant-asset-telemetry.ts`：植物资产遥测。
+- `/api/plant-asset-telemetry`：兼容路径，由 `vercel.json` 重写到 `api/live-input-telemetry.ts`，进入植物资产遥测分支。
 - `api/live-input-telemetry.ts`：实时输入与用户分析遥测。
 - `api/subscription.ts`：订阅。
 
