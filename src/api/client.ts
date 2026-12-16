@@ -6,13 +6,14 @@
  */
 
 import { normalizeAiCompanionMode, type AiCompanionMode } from '../lib/aiCompanion';
-import { hasCurrentAiConsent, requestAiConsentReview } from '../lib/aiConsent';
+import { hasCurrentAiConsent } from '../lib/aiConsent';
 import { getSupabaseSession } from '../lib/supabase-utils';
 import {
   createInstrumentedFetch,
   formatUserFacingDiagnostic,
   logDiagnostic,
 } from '../lib/diagnostics';
+import { getStorageScopeRevision, isAccountScopeCurrent, type AccountScopeSnapshot } from '../store/storageScope';
 import { useAuthStore } from '../store/useAuthStore';
 import type { UserProfileV2 } from '../types/userProfile';
 import type {
@@ -54,6 +55,7 @@ export type ApiErrorCode =
   | 'ai_consent_required'
   | 'ai_consent_verification_failed'
   | 'membership_required'
+  | 'iap_account_mismatch'
   | 'unauthorized'
   | 'network_error'
   | 'server_error'
@@ -134,6 +136,9 @@ function inferApiErrorCode(status: number | undefined, rawCode: unknown, rawMess
   const normalizedCode = typeof rawCode === 'string' ? rawCode.trim().toLowerCase() : '';
   const normalizedMessage = rawMessage.trim().toLowerCase();
 
+  if (status === 409 && (normalizedCode === 'iap_account_mismatch' || normalizedMessage === 'iap_account_mismatch')) {
+    return 'iap_account_mismatch';
+  }
   if (normalizedCode === 'membership_required' || normalizedMessage === 'membership_required') {
     return 'membership_required';
   }
@@ -159,13 +164,14 @@ function buildApiClientError(params: {
   path: string;
   requestId: string;
   message: string;
+  rawMessage?: string;
   status?: number;
   details?: unknown;
   code?: unknown;
   traceId?: string;
 }): ApiClientError {
   return new ApiClientError(params.message, {
-    code: inferApiErrorCode(params.status, params.code, params.message),
+    code: inferApiErrorCode(params.status, params.code, params.rawMessage ?? params.message),
     status: params.status,
     details: params.details,
     path: params.path,
@@ -186,7 +192,6 @@ function createUnauthorizedApiError(path: string): ApiClientError {
 }
 
 function createAiConsentRequiredError(path: string): ApiClientError {
-  requestAiConsentReview();
   const requestId = createApiRequestId(path);
   return buildApiClientError({
     path,
@@ -278,9 +283,9 @@ async function postJson<TReq, TRes>(path: string, body: TReq, init?: RequestInit
       details: error.details,
       code: error.code,
       message: detailedMessage,
+      rawMessage: typeof message === 'string' ? message : undefined,
       traceId,
     });
-    if (apiError.code === 'ai_consent_required') requestAiConsentReview();
     throw apiError;
   }
 
@@ -406,9 +411,9 @@ async function getJson<TRes>(path: string, init?: RequestInit): Promise<TRes> {
   return parsedBody as TRes;
 }
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
+async function getAuthHeaders(expectedUserId?: string): Promise<Record<string, string>> {
   const session = await getSupabaseSession();
-  if (!session?.access_token) {
+  if (!session?.access_token || (expectedUserId && session.user.id !== expectedUserId)) {
     return {};
   }
   return {
@@ -417,13 +422,27 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 }
 
 async function postAiJson<TReq, TRes>(path: string, body: TReq): Promise<TRes> {
-  const { accountState } = useAuthStore.getState();
+  const { user, accountState } = useAuthStore.getState();
+  const userId = user?.id;
+  if (!userId) throw createUnauthorizedApiError(path);
   if (!hasCurrentAiConsent(accountState)) {
     throw createAiConsentRequiredError(path);
   }
-  const headers = await getAuthHeaders();
-  if (!headers.Authorization) throw createUnauthorizedApiError(path);
-  return postJson<TReq, TRes>(path, body, { headers });
+  const scopeRevision = getStorageScopeRevision();
+  const headers = await getAuthHeaders(userId);
+  const current = useAuthStore.getState();
+  if (!headers.Authorization || current.user?.id !== userId || getStorageScopeRevision() !== scopeRevision) {
+    throw createUnauthorizedApiError(path);
+  }
+  if (!hasCurrentAiConsent(current.accountState)) {
+    throw createAiConsentRequiredError(path);
+  }
+  const response = await postJson<TReq, TRes>(path, body, { headers });
+  const latest = useAuthStore.getState();
+  if (latest.user?.id !== userId || getStorageScopeRevision() !== scopeRevision) throw createUnauthorizedApiError(path);
+  if (!hasCurrentAiConsent(latest.accountState)
+    || latest.accountState?.aiConsentUpdatedAt !== accountState?.aiConsentUpdatedAt) throw createAiConsentRequiredError(path);
+  return response;
 }
 
 interface SubscriptionRequest {
@@ -448,8 +467,8 @@ interface StripeCheckoutResponse {
   checkoutUrl: string;
 }
 
-export async function callSubscriptionAPI(request: SubscriptionRequest): Promise<SubscriptionResponse> {
-  const headers = await getAuthHeaders();
+export async function callSubscriptionAPI(request: SubscriptionRequest, expectedUserId?: string): Promise<SubscriptionResponse> {
+  const headers = await getAuthHeaders(expectedUserId);
   if (!headers.Authorization) {
     throw createUnauthorizedApiError('/subscription');
   }
@@ -696,9 +715,23 @@ export async function callMagicPenParseAPI(
   return postAiJson<MagicPenParseRequest, MagicPenParseResponse>('/magic-pen-parse', request);
 }
 
+async function getCurrentAccountHeaders() {
+  const userId = useAuthStore.getState().user?.id;
+  const revision = getStorageScopeRevision();
+  if (!userId) return {};
+  const headers = await getAuthHeaders(userId);
+  if (getStorageScopeRevision() !== revision || useAuthStore.getState().user?.id !== userId) return {};
+  return headers;
+}
+
 export async function callPlantGenerateAPI(request: PlantGenerateRequest): Promise<PlantGenerateResponse> {
-  const headers = await getAuthHeaders();
-  return postJson<PlantGenerateRequest, PlantGenerateResponse>('/plant-generate', request, { headers });
+  const consent = useAuthStore.getState().accountState;
+  const headers = await getCurrentAccountHeaders();
+  if (!headers.Authorization) throw createUnauthorizedApiError('/plant-generate');
+  const latest = useAuthStore.getState().accountState;
+  const allowAi = hasCurrentAiConsent(consent) && hasCurrentAiConsent(latest)
+    && latest?.aiConsentUpdatedAt === consent?.aiConsentUpdatedAt;
+  return postJson<PlantGenerateRequest, PlantGenerateResponse>('/plant-generate', { ...request, allowAi }, { headers });
 }
 
 export async function callPlantHistoryAPI(startDate: string, endDate: string): Promise<PlantHistoryResponse> {
@@ -710,7 +743,7 @@ export async function callPlantHistoryAPI(startDate: string, endDate: string): P
 export async function callPlantAssetTelemetryAPI(
   request: PlantAssetTelemetryRequest,
 ): Promise<PlantAssetTelemetryResponse> {
-  const headers = await getAuthHeaders();
+  const headers = await getCurrentAccountHeaders();
   if (!headers.Authorization) {
     return { success: false, skipped: true };
   }
@@ -720,7 +753,7 @@ export async function callPlantAssetTelemetryAPI(
 export async function callLiveInputTelemetryIngestAPI(
   request: LiveInputTelemetryIngestRequest,
 ): Promise<LiveInputTelemetryIngestResponse> {
-  const headers = await getAuthHeaders();
+  const headers = await getCurrentAccountHeaders();
   if (!headers.Authorization) {
     return { success: false, skipped: true };
   }
@@ -814,11 +847,16 @@ interface DeleteAccountRequest {
 }
 
 export async function callDeleteAccountAPI(
+  origin: AccountScopeSnapshot,
   request: DeleteAccountRequest = {},
 ): Promise<void> {
-  const headers = await getAuthHeaders();
-  if (!headers.Authorization) throw createUnauthorizedApiError('/delete-account');
-  await postJson<DeleteAccountRequest, { ok: boolean }>('/delete-account', request, { headers });
+  const path = '/delete-account';
+  if (!isAccountScopeCurrent(origin, useAuthStore.getState().user?.id)) throw createUnauthorizedApiError(path);
+  const headers = await getAuthHeaders(origin.userId);
+  if (!headers.Authorization || !isAccountScopeCurrent(origin, useAuthStore.getState().user?.id)) {
+    throw createUnauthorizedApiError(path);
+  }
+  await postJson(path, { ...request, expectedUserId: origin.userId }, { headers });
 }
 
 // ── Todo Decompose API ────────────────────────────────────────────────────────

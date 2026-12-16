@@ -18,7 +18,7 @@ const {
   sendAutoRecognizedInputMock: vi.fn(async () => undefined),
   sendMessageMock: vi.fn(async () => 'msg-1'),
   reminderState: { confirmed: false },
-  recordResponseMock: vi.fn(async () => undefined),
+  recordResponseMock: vi.fn(async (_type: string, _options: unknown) => undefined),
   shouldSkipReminderMock: vi.fn(),
   timingStartMock: vi.fn(async () => undefined),
   timingEndActiveMock: vi.fn(async () => undefined),

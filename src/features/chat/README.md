@@ -1,5 +1,9 @@
 # Chat Module
 
+2026-12-16 · Chat date loads only replace the currently selected day. Draft restoration requires the scoped key. Magic Pen keeps rejected inserts in the failed draft list. Deletions supersede pending writes. Crop, upload and deferred image retries recheck the active login. Public image access still needs separate server-side review.
+
+2026-12-16. Chat image slots and both avatar controls use `useImagePicker` → `imagePickerActions` → `SeedayImagePicker` on iOS. Camera capture requires video permission. PHPicker and Files return only explicit selections without requesting broad photo-library access. Chat accepts up to two ordered images when a second slot is available. Avatars accept one. The original browser file input remains available on web.
+
 ## Entry
 
 - Page entry: `src/features/chat/ChatPage.tsx`

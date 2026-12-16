@@ -1,3 +1,4 @@
+import { captureStorageGuard, readActiveStorageScope } from './storageScope';
 import { supabase } from '../api/supabase';
 import { getSupabaseSession } from '../lib/supabase-utils';
 import { autoDetectMood } from '../lib/mood';
@@ -40,6 +41,7 @@ function resolveLangForText(content: string): SupportedLang {
 }
 
 type TimelineState = {
+  activeViewDateStr: string | null;
   messages: Message[];
   pendingManualEnds?: Record<string, number>;
   dateCache: Record<string, Message[]>;
@@ -118,6 +120,7 @@ export function createChatTimelineActions(
   };
 
   const reattachMoodToEvent = async (moodMsgId: string) => {
+    const stillCurrent = captureStorageGuard();
     const { messages } = get();
     const moodMsg = messages.find(m => m.id === moodMsgId && m.isMood);
     if (!moodMsg) return;
@@ -139,11 +142,13 @@ export function createChatTimelineActions(
     }));
 
     const session = await getSupabaseSession();
+    if (!stillCurrent(session?.user.id)) return;
     if (!session) return;
 
     const updatedMessages = get().messages;
     const idsToPersist = new Set<string>([moodMsgId, latestEvent.id]);
     for (const id of idsToPersist) {
+      if (!stillCurrent()) return;
       const message = updatedMessages.find((candidate) => candidate.id === id);
       if (!message) continue;
       await persistMessageToSupabase(message, session.user.id);
@@ -151,6 +156,7 @@ export function createChatTimelineActions(
   };
 
   const convertMoodToEvent = async (moodMsgId: string) => {
+    const stillCurrent = captureStorageGuard();
     const currentMessages = get().messages;
     const moodTarget = currentMessages.find(
       m => m.id === moodMsgId && m.mode === 'record' && m.type === 'text' && m.isMood,
@@ -209,11 +215,13 @@ export function createChatTimelineActions(
     }
 
     const session = await getSupabaseSession();
+    if (!stillCurrent(session?.user.id)) return;
     if (session) {
       const updated = get().messages;
       const idsToPersist = new Set<string>([moodMsgId]);
       if (prevActive) idsToPersist.add(prevActive.id);
       for (const id of idsToPersist) {
+        if (!stillCurrent()) return;
         const message = updated.find(m => m.id === id);
         if (!message) continue;
         await persistMessageToSupabase(message, session.user.id);
@@ -222,8 +230,10 @@ export function createChatTimelineActions(
   };
 
   const insertActivity = async (prevId: string | null, nextId: string | null, content: string, startTime: number, endTime: number) => {
+    const stillCurrent = captureStorageGuard();
     assertNoOngoingActivityOverlap(get().messages, startTime, endTime);
-    const { finalMessages, messagesToInsert, messagesToUpdate } = buildInsertedActivityResult(
+    const view = get().activeViewDateStr;
+    const { messagesToInsert, messagesToUpdate } = buildInsertedActivityResult(
       get().messages,
       content,
       startTime,
@@ -231,12 +241,24 @@ export function createChatTimelineActions(
       resolveLangForText(content),
     );
 
-    set({ messages: finalMessages });
     const insertedPrimary = messagesToInsert[0];
 
     const session = await getSupabaseSession();
+    if (!stillCurrent(session?.user.id)) throw new Error('Session changed');
     if (session) {
       await persistInsertedActivityResult(session.user.id, messagesToInsert, messagesToUpdate);
+    } else {
+      for (const message of [...messagesToInsert, ...messagesToUpdate]) {
+        useOutboxStore.getState().enqueue({ kind: 'chat.upsert', payload: { message } });
+      }
+    }
+    if (!stillCurrent()) return;
+    const changed = new Map([...messagesToUpdate, ...messagesToInsert].map(m => [m.id, m]));
+    if (get().activeViewDateStr === view) {
+      set(state => ({
+        messages: [...state.messages.filter(m => !changed.has(m.id)), ...changed.values()]
+          .sort((a, b) => a.timestamp - b.timestamp),
+      }));
     }
 
     if (insertedPrimary && !useMoodStore.getState().getMood(insertedPrimary.id)) {
@@ -255,6 +277,7 @@ export function createChatTimelineActions(
     endTime: number,
     options?: { keepOngoing?: boolean },
   ) => {
+    const stillCurrent = captureStorageGuard();
     const existing = get().messages.find((message) => message.id === id);
     if (!existing) return;
 
@@ -294,16 +317,22 @@ export function createChatTimelineActions(
       };
     });
 
-    const session = await getSupabaseSession();
-    if (session) {
-      await supabase.from('messages').update({
-        content,
-        timestamp: startTime,
-        duration: nextDuration ?? null,
-        is_active: nextIsActive,
-        activity_type: nextActivityType,
+    const edited = get().messages.find(message => message.id === id);
+    try {
+      const session = await getSupabaseSession();
+      if (!stillCurrent(session?.user.id)) return;
+      if (!session) throw new Error('Offline');
+      const { error } = await supabase.from('messages').update({
+        content, timestamp: startTime, duration: nextDuration ?? null,
+        is_active: nextIsActive, activity_type: nextActivityType,
       }).eq('id', id).eq('user_id', session.user.id);
+      if (error) throw error;
+    } catch {
+      if (stillCurrent() && edited && get().messages.includes(edited)) {
+        useOutboxStore.getState().enqueue({ kind: 'chat.upsert', payload: { message: edited } });
+      }
     }
+    if (!stillCurrent()) return;
 
     const moodStore = useMoodStore.getState();
     const moodMeta = moodStore.activityMoodMeta[id];
@@ -317,6 +346,7 @@ export function createChatTimelineActions(
   };
 
   const deleteActivity = async (id: string) => {
+    const stillCurrent = captureStorageGuard();
     const reward = useTodoStore.getState().consumeBottleStarRewardByMessage(id);
     if (reward) {
       useGrowthStore.getState().decrementBottleStars(reward.bottleId, reward.stars);
@@ -337,16 +367,19 @@ export function createChatTimelineActions(
     }));
     useAnnotationStore.getState().removeEventsByMessageId(id);
     useMoodStore.getState().removeMoodRecords([id]);
-    useOutboxStore.getState().discardMoodEntries([id]);
-
-    const session = await getSupabaseSession();
-    if (session) {
-      await supabase.from('moods').delete().eq('message_id', id).eq('user_id', session.user.id);
-      await supabase.from('messages').delete().eq('id', id).eq('user_id', session.user.id);
-    }
+    const outbox = useOutboxStore.getState();
+    const owner = readActiveStorageScope().userId;
+    if (!owner) outbox.discardMoodEntries([id]);
+    const session = owner ? null : await getSupabaseSession();
+    if (!stillCurrent(session?.user.id)) return;
+    const userId = owner ?? session?.user.id;
+    if (!userId) return;
+    outbox.enqueue({ kind: 'chat.delete', payload: { messageId: id } });
+    await outbox.flush(userId);
   };
 
   const updateMessageDuration = async (content: string, timestamp: number, duration: number) => {
+    const stillCurrent = captureStorageGuard();
     const { updatedMessages, targetMessage } = buildMessageDurationUpdate(
       get().messages,
       content,
@@ -359,13 +392,16 @@ export function createChatTimelineActions(
     }
     set({ messages: updatedMessages });
     const session = await getSupabaseSession();
+    if (!stillCurrent(session?.user.id)) return;
     if (session) {
       await persistMessageDurationUpdate(session.user.id, targetMessage.id, duration);
     }
   };
 
   const updateMessageImage = async (id: string, slot: 'imageUrl' | 'imageUrl2', url: string | null) => {
-    const target = get().messages.find((message) => message.id === id);
+    const stillCurrent = captureStorageGuard();
+    const target = get().messages.find(message => message.id === id)
+      ?? Object.values(get().dateCache).flat().find(message => message.id === id);
     if (!target) return;
 
     const updatedMessage: Message = {
@@ -385,7 +421,8 @@ export function createChatTimelineActions(
         messages: nextMessages,
         dateCache: pruneDateCache({
           ...state.dateCache,
-          [dateStr]: projectMessagesForDate(nextMessages, dateStr),
+          [dateStr]: (state.dateCache[dateStr] ?? projectMessagesForDate(nextMessages, dateStr))
+            .map(message => message.id === id ? updatedMessage : message),
         }),
       };
     });
@@ -396,6 +433,7 @@ export function createChatTimelineActions(
 
     try {
       const session = await getSupabaseSession();
+      if (!stillCurrent(session?.user.id)) return;
       if (!session) {
         useOutboxStore.getState().enqueue({
           kind: 'chat.upsert',
@@ -405,6 +443,7 @@ export function createChatTimelineActions(
         return;
       }
       await persistMessageToSupabase(updatedMessage, session.user.id);
+      if (!stillCurrent()) return;
       set((currentState) => applyChatMessageSyncState(
         currentState as any,
         id,
@@ -412,6 +451,7 @@ export function createChatTimelineActions(
         null,
       ));
     } catch (error) {
+      if (!stillCurrent()) return;
       useOutboxStore.getState().enqueue({
         kind: 'chat.upsert',
         payload: { message: updatedMessage },
@@ -428,12 +468,15 @@ export function createChatTimelineActions(
   };
 
   const detachMoodMessage = async (moodId: string) => {
+    const stillCurrent = captureStorageGuard();
     const parentId = get().messages.find(m => m.moodDescriptions?.some(d => d.id === moodId))?.id;
     detachMoodFromEvent(parentId ?? '', moodId);
     const session = await getSupabaseSession();
+    if (!stillCurrent(session?.user.id)) return;
     if (!session) return;
     const mood = get().messages.find(m => m.id === moodId);
     if (mood) await persistMessageToSupabase(mood, session.user.id, true);
+    if (!stillCurrent()) return;
     if (parentId) {
       const parent = get().messages.find(m => m.id === parentId);
       if (parent) await persistMessageToSupabase(parent, session.user.id);

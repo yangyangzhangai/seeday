@@ -276,7 +276,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   );
 
   const resolvedLang = (body.lang === 'zh' || body.lang === 'it') ? body.lang : 'en';
-  const aiConsent = isPlus
+  const aiConsent = isPlus && body.allowAi !== false
     ? await readCurrentAiConsent(auth.db, auth.user.id)
     : 'not_granted';
   const diary = isPlus && aiConsent === 'granted'

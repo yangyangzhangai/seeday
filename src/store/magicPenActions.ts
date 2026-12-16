@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/MAGIC_PEN_CAPTURE_SPEC.md -> src/features/chat/README.md -> src/features/growth/GrowthPage.tsx
+import { captureStorageGuard } from './storageScope';
 import { validateDrafts } from '../services/input/magicPenDraftBuilder';
 import type { MagicPenDraftItem } from '../services/input/magicPenTypes';
 import { normalizeTodoCategory } from '../lib/activityType';
@@ -25,6 +26,7 @@ function resolveCurrentLang(): SupportedLang {
 }
 
 export async function commitMagicPenDrafts(drafts: MagicPenDraftItem[]): Promise<MagicPenCommitResult> {
+  const stillCurrent = captureStorageGuard();
   const chatStore = useChatStore.getState();
   const currentLang = resolveCurrentLang();
   const validatedDrafts = validateDrafts(drafts, chatStore.messages);
@@ -44,6 +46,7 @@ export async function commitMagicPenDrafts(drafts: MagicPenDraftItem[]): Promise
   let successTodoCount = 0;
 
   for (const draft of activityDrafts) {
+    if (!stillCurrent()) { failedDraftIds.push(draft.id); continue; }
     try {
       await useChatStore.getState().insertActivity(
         null,
@@ -59,6 +62,7 @@ export async function commitMagicPenDrafts(drafts: MagicPenDraftItem[]): Promise
   }
 
   for (const draft of todoDrafts) {
+    if (!stillCurrent()) { failedDraftIds.push(draft.id); continue; }
     try {
       useTodoStore.getState().addTodo({
         title: draft.content,

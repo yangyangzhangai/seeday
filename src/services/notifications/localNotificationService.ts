@@ -8,7 +8,7 @@
 
 import type { ReminderType } from '../reminder/reminderTypes';
 import type { ReminderOccurrence } from '../reminder/reminderResponse';
-import { getScopedClientStorageKey, resolveStorageScopeForUser } from '../../store/storageScope';
+import { captureStorageGuard, readActiveStorageScope, getScopedClientStorageKey, resolveStorageScopeForUser } from '../../store/storageScope';
 import i18n from '../../i18n';
 
 const ERROR_LOG_BASE_KEY = 'reminder_error_log';
@@ -222,8 +222,31 @@ function parseNotificationOccurrence(
   };
 }
 
+// An opaque key binds native callbacks to one login without embedding a user ID.
+let notificationGeneration = 0;
+let cleanup: Promise<void> = Promise.resolve();
+
+function notificationToken(create = false): string | null {
+  if (typeof window === 'undefined') return null;
+  const key = getScopedClientStorageKey('notification_session');
+  const saved = localStorage.getItem(key);
+  if (!create || saved) return saved;
+  const token = crypto.randomUUID();
+  localStorage.setItem(key, token);
+  return token;
+}
+
+function matchesNotification(extra: { notificationSession?: string }) {
+  if (typeof window === 'undefined') return true;
+  return readActiveStorageScope().type === 'user' && !!extra.notificationSession
+    && extra.notificationSession === notificationToken();
+}
+
 /** 调度单条本地通知 */
 export async function scheduleLocalNotification(payload: LocalNotificationPayload): Promise<boolean> {
+  const current = captureStorageGuard();
+  const generation = notificationGeneration;
+  await cleanup;
   const pluginRef = await getPlugin();
   if (!pluginRef) return false;
   const { plugin } = pluginRef;
@@ -239,6 +262,8 @@ export async function scheduleLocalNotification(payload: LocalNotificationPayloa
   }
 
   try {
+    if (!current() || generation !== notificationGeneration) return false;
+    const notificationSession = notificationToken(true);
     await plugin.schedule({
       notifications: [
         {
@@ -247,7 +272,7 @@ export async function scheduleLocalNotification(payload: LocalNotificationPayloa
           body: payload.body,
           schedule: { at: payload.at, allowWhileIdle: true },
           ...(canUseActionType ? { actionTypeId: payload.actionTypeId } : {}),
-          extra: payload.extra,
+          extra: { ...payload.extra, notificationSession },
         },
       ],
     });
@@ -262,6 +287,9 @@ export async function scheduleLocalNotification(payload: LocalNotificationPayloa
 export async function scheduleBatchNotifications(
   payloads: LocalNotificationPayload[],
 ): Promise<boolean> {
+  const current = captureStorageGuard();
+  const generation = notificationGeneration;
+  await cleanup;
   const pluginRef = await getPlugin();
   if (!pluginRef || payloads.length === 0) return false;
   const { plugin } = pluginRef;
@@ -277,6 +305,8 @@ export async function scheduleBatchNotifications(
   }
 
   try {
+    if (!current() || generation !== notificationGeneration) return false;
+    const notificationSession = notificationToken(true);
     await plugin.schedule({
       notifications: payloads.map((p) => ({
         id: p.id,
@@ -284,7 +314,7 @@ export async function scheduleBatchNotifications(
         body: p.body,
         schedule: { at: p.at, allowWhileIdle: true },
         ...(canUseActionType ? { actionTypeId: p.actionTypeId } : {}),
-        extra: p.extra,
+        extra: { ...p.extra, notificationSession },
       })),
     });
     return true;
@@ -307,21 +337,29 @@ export async function cancelNotifications(ids: number[]): Promise<void> {
   }
 }
 
-/** 取消除 idle_nudge 之外的所有本地通知 */
-export async function cancelAllNotifications(): Promise<void> {
-  const pluginRef = await getPlugin();
-  if (!pluginRef) return;
-  const { plugin } = pluginRef;
-
-  try {
-    const { notifications } = await plugin.getPending();
-    const toCancel = notifications.filter((n) => n.id !== IDLE_NUDGE_ID);
-    if (toCancel.length > 0) {
-      await plugin.cancel({ notifications: toCancel.map((n) => ({ id: n.id })) });
+// Routine rescheduling preserves idle nudges. Logout and opt-out invalidate all actions immediately.
+export function cancelAllNotifications(includeDelivered = false, userId?: string): Promise<void> {
+  if (includeDelivered) {
+    notificationGeneration++;
+    const scope = resolveStorageScopeForUser(userId ?? readActiveStorageScope().userId);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(getScopedClientStorageKey('notification_session', scope));
+      localStorage.removeItem(getScopedClientStorageKey(IDLE_NUDGE_KEY, scope));
     }
-  } catch (error) {
-    logReminderError('cancelAllNotifications failed', error);
   }
+  cleanup = cleanup.then(() => clearNativeNotifications(includeDelivered))
+    .catch(error => logReminderError('cancelAllNotifications failed', error));
+  return cleanup;
+}
+
+async function clearNativeNotifications(all: boolean): Promise<void> {
+  const ref = await getPlugin();
+  if (!ref) return;
+  const { plugin } = ref;
+  const { notifications } = await plugin.getPending();
+  const pending = notifications.filter(n => all || n.id !== IDLE_NUDGE_ID);
+  if (pending.length) await plugin.cancel({ notifications: pending.map(({ id }) => ({ id })) });
+  if (all) await plugin.removeAllDeliveredNotifications();
 }
 
 /** 读取当前待触发通知 ID 列表 */
@@ -376,8 +414,10 @@ const IDLE_NUDGE_KEY = 'idle_nudge_scheduled_at';
 
 /** App 进入后台时安排 idle_nudge（4h 后，夜间推迟到次日 08:00） */
 export async function scheduleIdleNudge(body: string, userId?: string): Promise<void> {
-  // 先取消旧的
+  const current = captureStorageGuard();
+  const generation = notificationGeneration;
   await cancelNotifications([IDLE_NUDGE_ID]);
+  if (!current(userId) || generation !== notificationGeneration) return;
 
   const now = new Date();
   let triggerAt = new Date(now.getTime() + 4 * 60 * 60 * 1000);
@@ -433,7 +473,9 @@ export async function setupNotificationActionListener(
         occurrenceKey?: string;
         occurrenceDate?: string;
         scheduledFor?: string;
+        notificationSession?: string;
       };
+      if (!matchesNotification(extra)) return;
       const reminderType: ReminderType = extra.reminderType ?? 'evening_check';
       const occurrence = parseNotificationOccurrence(extra);
       const activeHandlers = currentActionHandlers;
@@ -470,7 +512,9 @@ export async function setupNotificationReceivedListener(
         occurrenceKey?: string;
         occurrenceDate?: string;
         scheduledFor?: string;
+        notificationSession?: string;
       };
+      if (!matchesNotification(extra)) return;
       const reminderType: ReminderType = extra.reminderType ?? 'evening_check';
       currentReceivedHandlers.onReceived?.(reminderType, parseNotificationOccurrence(extra));
     });

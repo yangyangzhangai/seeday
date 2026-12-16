@@ -327,16 +327,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (handlePreflight(req, res)) return;
   if (!requireMethod(req, res, 'POST')) return;
-  if (!(await requireSupabaseAiConsent(req, res))) return;
+  const auth = await requireSupabaseAiConsent(req, res);
+  if (!auth) return;
 
   const { eventType, eventData, userContext, lang = 'zh', aiMode, debugPrompts } = req.body;
   const includePromptDebug = debugPrompts === true || process.env.ANNOTATION_PROMPT_DEBUG === 'true';
   const resolvedLang = normalizeAnnotationLang(lang);
   const resolvedAiMode = aiMode ? normalizeAiCompanionMode(aiMode) : undefined;
   const lateralCharacterId = normalizeCharacterId(resolvedAiMode);
-  const lateralUserId = typeof userContext?.userId === 'string' && userContext.userId.trim()
-    ? userContext.userId.trim()
-    : '__anonymous__';
+  const accountId = auth.user.id;
 
   if (!eventType || !eventData) {
     jsonError(res, 400, 'Missing eventType or eventData');
@@ -425,7 +424,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     .replace(/\s+/g, ' ')
     .trim();
   const narrativeContext = await resolveNarrativeEvent({
-    userId: lateralUserId,
+    userId: accountId,
     characterId: lateralCharacterId,
     userInput: sharedEventSummary,
     lang: resolvedLang,
@@ -433,7 +432,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   });
   const narrativeEventInstruction = narrativeContext.narrativeEvent?.instruction;
   const lateralAssociation = await resolveLateralAssociationInstruction({
-    userId: lateralUserId,
+    userId: accountId,
     characterId: lateralCharacterId,
     userInput: sharedEventSummary,
     lang: resolvedLang,

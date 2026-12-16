@@ -25,7 +25,9 @@ export const AIConsentSettingsPanel: React.FC<Props> = ({ onClose }) => {
     if (status === 'granted' && !checked) return;
     setSaving(true);
     setError(false);
+    const userId = useAuthStore.getState().user?.id;
     const result = await updateAiConsent(status);
+    if (useAuthStore.getState().user?.id !== userId) return;
     if (!result.error && status === 'withdrawn') {
       await updatePreferences({ aiModeEnabled: false });
     }

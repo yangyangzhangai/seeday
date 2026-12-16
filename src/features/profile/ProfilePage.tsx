@@ -44,11 +44,9 @@ export const ProfilePage: React.FC = () => {
             <div>
               <AIModeSection isPlus={isPlus} plain />
             </div>
-            {!isPlus ? (
-              <div className="px-0 py-2">
-                <MembershipCard isPlus={isPlus} />
-              </div>
-            ) : null}
+            <div className="px-0 py-2">
+              <MembershipCard isPlus={isPlus} />
+            </div>
             <div>
               <DailyGoalToggle plain />
             </div>

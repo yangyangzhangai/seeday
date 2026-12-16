@@ -4,6 +4,7 @@ import type { UserProfileManualV2 } from '../../types/userProfile';
 import { toLocalDateStr } from '../../lib/dateUtils';
 import { buildReminderOccurrence } from './reminderResponse';
 import {
+  captureStorageGuard,
   getScopedClientStorageKey,
   isMultiAccountIsolationV2Enabled,
   resolveStorageScopeForUser,
@@ -203,8 +204,17 @@ function buildPayloads(
   });
 }
 
+let scheduleRevision = 0;
+
 export async function scheduleRemindersForToday(opts: ScheduleOptions): Promise<void> {
-  if (opts.reminderEnabled === false) return;
+  const revision = ++scheduleRevision;
+  const current = captureStorageGuard();
+  const valid = () => revision === scheduleRevision && current(opts.storageUserId);
+  if (!valid()) return;
+  if (opts.reminderEnabled === false) {
+    await cancelAllNotifications(true, opts.storageUserId);
+    return;
+  }
 
   const todayKey = toLocalDateStr(new Date());
   const storageScope = resolveStorageScopeForUser(opts.storageUserId ?? null);
@@ -214,6 +224,7 @@ export async function scheduleRemindersForToday(opts: ScheduleOptions): Promise<
 
   const now = new Date();
   const isTodayFreeDay = await getIsFreeDay(now, opts.countryCode, opts.storageUserId);
+  if (!valid()) return;
   const todayQueue = buildReminderQueue(opts.manual, now, isTodayFreeDay);
   const futureTodayQueue = todayQueue.filter(({ time }) => timeStringToDate(time, now) > now);
   const todayPayloads = buildPayloads(futureTodayQueue, now, opts);
@@ -221,6 +232,7 @@ export async function scheduleRemindersForToday(opts: ScheduleOptions): Promise<
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const isTomorrowFreeDay = await getIsFreeDay(tomorrow, opts.countryCode, opts.storageUserId);
+  if (!valid()) return;
   const tomorrowQueue = buildReminderQueue(opts.manual, tomorrow, isTomorrowFreeDay);
   const tomorrowPayloads = buildPayloads(tomorrowQueue, tomorrow, opts);
 
@@ -231,6 +243,7 @@ export async function scheduleRemindersForToday(opts: ScheduleOptions): Promise<
   // 若今天已标记完成，先检查 pending 是否完整，完整则直接跳过。
   if (wasMarkedToday) {
     const pendingIds = await getPendingNotificationIds();
+    if (!valid()) return;
     const expectedIds = combinedPayloads.map((item) => item.id);
     const allAlreadyScheduled =
       expectedIds.length === 0 || expectedIds.every((id) => pendingIds.includes(id));
@@ -242,9 +255,10 @@ export async function scheduleRemindersForToday(opts: ScheduleOptions): Promise<
 
   // 取消旧通知（cancelAllNotifications 已排除 idle_nudge）
   await cancelAllNotifications();
+  if (!valid()) return;
   if (combinedPayloads.length > 0) {
     const scheduled = await scheduleBatchNotifications(combinedPayloads);
-    if (!scheduled) return;
+    if (!scheduled || !valid()) return;
   }
   localStorage.setItem(scheduleDoneKey, todayKey);
   localStorage.setItem(reminderTodayCountKey, String(todayFutureCount));

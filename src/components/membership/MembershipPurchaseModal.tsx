@@ -84,6 +84,12 @@ interface MembershipPurchaseModalProps {
   isOpen?: boolean;
   onClose: () => void;
   onPurchase?: (planId: 'monthly' | 'yearly') => void | Promise<void>;
+  onRestore?: () => void | Promise<void>;
+  paymentBusy?: boolean;
+  nativePrices?: Partial<Record<MembershipPopularPlanId, string>>;
+  onRetryPrices?: () => void;
+  onTerms?: () => void;
+  onPrivacy?: () => void;
   ctaLabel?: string;
   disableInitialAnimation?: boolean;
   initialPlanId?: MembershipPopularPlanId;
@@ -93,6 +99,12 @@ export function MembershipPurchaseModal({
   isOpen = true,
   onClose,
   onPurchase,
+  onRestore,
+  paymentBusy = false,
+  nativePrices,
+  onRetryPrices,
+  onTerms,
+  onPrivacy,
   ctaLabel,
   disableInitialAnimation = false,
   initialPlanId,
@@ -103,7 +115,7 @@ export function MembershipPurchaseModal({
     user: state.user,
     isPlus: state.isPlus,
   }));
-  const trialEligible = isEligibleForMembershipTrial(user, isPlus);
+  const trialEligible = !nativePrices && isEligibleForMembershipTrial(user, isPlus);
   const popularPlanId = getMembershipPopularPlanId(user, isPlus);
   const preferredPlanId = initialPlanId ?? popularPlanId;
   const [selectedPlan, setSelectedPlan] = useState<MembershipPopularPlanId>(preferredPlanId);
@@ -223,15 +235,17 @@ export function MembershipPurchaseModal({
                               >
                                 {isTrialPlan ? t('membership_purchase_trial_name') : t(plan.nameKey)}
                               </span>
-                              {plan.tagKey ? (
+                              {!nativePrices && plan.tagKey ? (
                                 <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-purple-600 dark:bg-purple-900/50">
                                   {t(plan.tagKey)}
                                 </span>
                               ) : null}
                             </div>
-                            <p className="mt-0.5 text-xs font-medium text-zinc-400">
-                              {isTrialPlan ? t('membership_purchase_trial_desc') : t(plan.descKey)}
-                            </p>
+                            {(!nativePrices || plan.id === 'monthly') && (
+                              <p className="mt-0.5 text-xs font-medium text-zinc-400">
+                                {isTrialPlan ? t('membership_purchase_trial_desc') : t(plan.descKey)}
+                              </p>
+                            )}
                           </div>
                         </div>
 
@@ -256,13 +270,12 @@ export function MembershipPurchaseModal({
                           ) : (
                             <>
                               <div className="flex items-baseline justify-end gap-0.5">
-                                <span className="text-[10px] font-bold text-zinc-400">$</span>
                                 <span
                                   className={`text-2xl font-black ${
                                     isSelected ? 'text-purple-600 dark:text-purple-400' : 'text-zinc-900 dark:text-zinc-100'
                                   }`}
                                 >
-                                  {plan.price}
+                                  {nativePrices ? nativePrices[plan.id] : `$${plan.price}`}
                                 </span>
                               </div>
                               <p className="text-[10px] font-bold text-zinc-400">/{t(plan.periodKey)}</p>
@@ -316,12 +329,29 @@ export function MembershipPurchaseModal({
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={handlePurchase}
+                disabled={paymentBusy || Boolean(nativePrices && !nativePrices[selectedPlan])}
                 className="flex w-full items-center justify-center gap-3 rounded-3xl bg-zinc-900 py-4 text-base font-black text-white shadow-xl shadow-zinc-900/10 transition-transform dark:bg-white dark:text-zinc-900"
               >
                 <Rocket size={20} />
                 {ctaLabel ?? t('membership_purchase_cta')}
               </motion.button>
 
+              {onRetryPrices && (
+                <button type="button" onClick={onRetryPrices} className="app-body min-h-[44px] w-full underline">
+                  {t('retry')}
+                </button>
+              )}
+              {onRestore && (
+                <button type="button" disabled={paymentBusy} onClick={onRestore} className="app-body min-h-[44px] w-full underline">
+                  {t('upgrade_restore_button')}
+                </button>
+              )}
+              {(onTerms || onPrivacy) && (
+                <div className="flex justify-center gap-4">
+                  {onTerms && <button type="button" onClick={onTerms} className="app-caption min-h-[44px] underline">{t('auth_agreement_terms')}</button>}
+                  {onPrivacy && <button type="button" onClick={onPrivacy} className="app-caption min-h-[44px] underline">{t('auth_agreement_privacy')}</button>}
+                </div>
+              )}
               <div className="mt-4 flex items-center justify-center gap-4">
                 <span className="flex items-center gap-1 text-[10px] text-zinc-400">
                   <Check size={12} /> {t('membership_purchase_footer_cancel_anytime')}

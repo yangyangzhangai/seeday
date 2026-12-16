@@ -289,14 +289,22 @@ export async function confirmIapOwner(
   payload: AppleTransactionPayload, userId: string, transactionId: string, env: string,
   claim: (args: { p_environment: string; p_original_id: string; p_user_id: string }) =>
     PromiseLike<{ data: unknown; error: unknown }>,
+  findExisting?: (args: { p_environment: string; p_original_id: string; p_user_id: string }) =>
+    PromiseLike<{ data: { user_id: string } | null; error: unknown }>,
 ): Promise<void> {
-  if (payload.appAccountToken?.toLowerCase() !== userId.toLowerCase()
-    || !payload.originalTransactionId || payload.transactionId !== transactionId) {
+  if (!payload.originalTransactionId || payload.transactionId !== transactionId
+    || (payload.appAccountToken && payload.appAccountToken.toLowerCase() !== userId.toLowerCase())) {
     throw new Error('iap_account_mismatch');
   }
-  const { data: owned, error } = await claim({
-    p_environment: env, p_original_id: payload.originalTransactionId, p_user_id: userId,
-  });
+  const binding = { p_environment: env, p_original_id: payload.originalTransactionId, p_user_id: userId };
+  if (!payload.appAccountToken) {
+    // Historical transactions must already have an independently established owner.
+    const existing = await findExisting?.(binding);
+    if (existing?.error) throw new Error('iap_ownership_unavailable');
+    if (existing?.data?.user_id !== userId) throw new Error('iap_account_mismatch');
+    return;
+  }
+  const { data: owned, error } = await claim(binding);
   if (error) throw new Error('iap_ownership_unavailable');
   if (owned !== true) throw new Error('iap_account_mismatch');
 }
@@ -368,7 +376,13 @@ async function verifyIapMembership(params: {
   }
 
   await confirmIapOwner(payload, params.userId, params.transactionId, env,
-    (args) => params.adminClient.rpc('claim_iap_subscription', args));
+    (args) => params.adminClient.rpc('claim_iap_subscription', args),
+    (args) => params.adminClient.from('iap_subscription_owners')
+      .select('user_id')
+      .eq('environment', args.p_environment)
+      .eq('original_id', args.p_original_id)
+      .eq('user_id', args.p_user_id)
+      .maybeSingle());
 
   const isActive = isActiveSubscription(payload);
   logSubscriptionDebug('[IAP] verification success — isActive:', isActive, 'env:', env);

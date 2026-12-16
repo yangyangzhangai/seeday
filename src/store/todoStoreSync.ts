@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/store/README.md
+import { captureStorageGuard } from './storageScope';
 import { callClassifierAPI } from '../api/client';
 import { supabase } from '../api/supabase';
 import { normalizeTodoCategory } from '../lib/activityType';
@@ -19,8 +20,10 @@ export async function bgSyncUpdate(
   id: string,
   updates: Partial<Omit<Todo, 'id' | 'createdAt'>>,
 ): Promise<void> {
+  const stillCurrent = captureStorageGuard();
   try {
     const session = await getSupabaseSession();
+    if (!stillCurrent(session?.user.id)) return;
     if (!session) return;
     const dbUpdates = toDbTodoUpdates(updates);
     if (Object.keys(dbUpdates).length === 0) return;
@@ -36,12 +39,15 @@ export async function bgSyncUpdate(
 }
 
 export async function bgSyncInsert(todo: Todo, updateTodos: UpdateTodosFn): Promise<void> {
+  const stillCurrent = captureStorageGuard();
   try {
     const session = await getSupabaseSession();
+    if (!stillCurrent(session?.user.id)) return;
     if (!session) return;
     const { error } = await supabase
       .from('todos')
       .upsert([toDbTodo(todo, session.user.id)], { onConflict: 'id' });
+    if (!stillCurrent()) return;
     if (error) {
       if (import.meta.env.DEV) console.error('Error syncing todo insert:', error);
       updateTodos((todos) => todos.map((t) => (
@@ -53,6 +59,7 @@ export async function bgSyncInsert(todo: Todo, updateTodos: UpdateTodosFn): Prom
       t.id === todo.id ? { ...t, syncState: 'synced' as const } : t
     )));
   } catch (e) {
+    if (!stillCurrent()) return;
     if (import.meta.env.DEV) console.error('bgSyncInsert failed:', e);
     updateTodos((todos) => todos.map((t) => (
       t.id === todo.id ? { ...t, syncState: 'failed' as const } : t
@@ -61,8 +68,10 @@ export async function bgSyncInsert(todo: Todo, updateTodos: UpdateTodosFn): Prom
 }
 
 export async function bgSyncDelete(id: string): Promise<boolean> {
+  const stillCurrent = captureStorageGuard();
   try {
     const session = await getSupabaseSession();
+    if (!stillCurrent(session?.user.id)) return false;
     if (!session) return false;
     const deletedAt = new Date().toISOString();
     const { data, error } = await supabase
@@ -116,8 +125,10 @@ export async function refineTodoCategoryWithAI(
 ): Promise<void> {
   if (!useAuthStore.getState().isPlus) return;
   try {
+    const stillCurrent = captureStorageGuard();
     const lang = resolveLangForText(title);
     const result = await callClassifierAPI({ rawInput: title, lang });
+    if (!stillCurrent()) return;
     const nextCategory = result.data?.activity_type;
     if (!nextCategory) return;
     updateTodos((todos) => todos.map((todo) => (

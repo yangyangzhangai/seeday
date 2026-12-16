@@ -1,5 +1,11 @@
 # Store Layer Guide
 
+2026-12-16 · A-22–A-34. Reset all twelve domain stores without persisting empty defaults before hydrating the next scope. Sign-out preserves the owner's offline work. Confirmed deletion clears scoped storage. `captureStorageGuard` checks both the original account and the login revision before delayed callbacks can write. Unknown legacy records stay outside user scopes. New outbox entries carry an owner. A `chat.delete` entry supersedes pending message, image and mood work, waits for in-flight message writes and stays queued on failure. See `messageWrites.ts`, `chatDateActions.ts` and `accountIsolation.integration.test.ts`.
+
+2026-12-16. `consentLoadedFor` identifies the account whose consent has been read or explicitly saved. Auth startup uses one account-state load, checks the active storage scope, and keeps pending refusals ahead of stale cloud grants. Failed reads cannot create a default row. `passwordRecoveryActions` uses an isolated recovery session. `imagePickerActions` serializes image picking and discards results after an account switch.
+
+2026-12-04: Outbox flushes are serialized per account and storage-scope revision. A scope change supersedes earlier flushes, including work awaiting an orphan-mood check or metadata serialization. Scope-aware metadata writes verify their expected account immediately before submission.
+
 2026-12-03: Pending annotation reads, writes and retries are scoped to the originating account epoch, including A-to-B-to-A switches.
 
 `src/store/*` 是 Zustand 状态层，负责页面状态、数据同步编排、以及本地持久化策略。
@@ -36,7 +42,7 @@
 3. 新增持久化字段要考虑清理策略，避免 localStorage 无限增长。
 4. 跨 store 调用优先使用 `useXxxStore.getState()`，避免循环依赖。
 5. `useAuthStore` 邮箱注册采用“验证码确认”链路：`signUp(...)` 发起注册后，通过 `verifySignUpCode(email, code)` 完成 `verifyOtp(type='signup')` 校验（`resendSignUpCode(email)` 负责重发）。
-6. `useAuthStore.deleteAccount()` 统一编排账号删除；Apple-linked iOS 用户先经原生 Apple sheet 获取一次性 authorization code，再调用 `/api/delete-account`，成功后才清理本地 scope 并退出。
+6. `useAuthStore.deleteAccount(origin)` 使用确认页记录的账号及本地作用域代次。使用 Apple 登录的 iOS 账号先经原生授权，再校验上下文后调用 `/api/delete-account`。收到成功响应后，仅当原账号仍为当前会话才调用 Supabase 退出，由标准退出事件清理本地数据。历史待删除流程也使用同一绑定。
 
 ## Annotation Store Notes
 ## Chat Input Classification

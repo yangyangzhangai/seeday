@@ -1,3 +1,4 @@
+import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { v4 as uuidv4 } from 'uuid';
@@ -162,8 +163,10 @@ export const useGrowthStore = create<GrowthState>()(
         };
         set((s) => ({ bottles: [...s.bottles, bottle] }));
 
+        const stillCurrent = captureStorageGuard();
         void withDbRetry('GrowthStore:addBottle', async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const payload = toDbBottle(bottle, session.user.id);
           const { error } = await supabase.from('bottles').insert([payload]);
@@ -172,12 +175,14 @@ export const useGrowthStore = create<GrowthState>()(
             const fallback = await supabase.from('bottles').insert([removeCheckinDatesField(payload)]);
             if (fallback.error) throw fallback.error;
           }
+          if (!stillCurrent()) return;
           set((s) => ({
             bottles: s.bottles.map((b) =>
               b.id === bottle.id ? { ...b, syncState: 'synced', syncError: null } : b
             ),
           }));
         }).catch((err: unknown) => {
+          if (!stillCurrent()) return;
           set((s) => ({
             bottles: s.bottles.map((b) =>
               b.id === bottle.id
@@ -194,8 +199,10 @@ export const useGrowthStore = create<GrowthState>()(
       removeBottle: (id) => {
         set((s) => ({ bottles: s.bottles.filter((b) => b.id !== id) }));
 
+        const stillCurrent = captureStorageGuard();
         void withDbRetry('GrowthStore:removeBottle', async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const { error } = await supabase
             .from('bottles')
@@ -238,8 +245,10 @@ export const useGrowthStore = create<GrowthState>()(
         }
         if (willAchieve) setTimeout(() => playSound('ding'), 400);
 
+        const stillCurrent = captureStorageGuard();
         void withDbRetry('GrowthStore:incrementStars', async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const updated = get().bottles.find(b => b.id === id);
           if (!updated) return;
@@ -272,8 +281,10 @@ export const useGrowthStore = create<GrowthState>()(
         }));
         if (!didDecrement) return;
 
+        const stillCurrent = captureStorageGuard();
         void withDbRetry('GrowthStore:decrementStars', async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const updated = get().bottles.find((b) => b.id === id);
           if (!updated) return;
@@ -303,8 +314,10 @@ export const useGrowthStore = create<GrowthState>()(
           ),
         }));
 
+        const stillCurrent = captureStorageGuard();
         void withDbRetry('GrowthStore:markAchieved', async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const { error } = await supabase
             .from('bottles')
@@ -318,8 +331,10 @@ export const useGrowthStore = create<GrowthState>()(
       markBottleIrrigated: (id) => {
         set((s) => ({ bottles: s.bottles.filter((b) => b.id !== id) }));
 
+        const stillCurrent = captureStorageGuard();
         void withDbRetry('GrowthStore:markIrrigated', async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const { error } = await supabase
             .from('bottles')
@@ -339,8 +354,10 @@ export const useGrowthStore = create<GrowthState>()(
           ),
         }));
 
+        const stillCurrent = captureStorageGuard();
         void withDbRetry('GrowthStore:continueBottle', async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const updated = get().bottles.find(b => b.id === id);
           if (!updated) return;
@@ -368,9 +385,11 @@ export const useGrowthStore = create<GrowthState>()(
       // 策略：推 pending/failed → 收集仍然失败的 → 拉云端（软删除+irrigated过滤）→ 合并失败的
       // syncState='synced' 但云端没有的瓶子 = 已在其他设备删除，本地也移除（防复活）
       fetchBottles: async () => {
+        const stillCurrent = captureStorageGuard();
         set({ isLoading: true, lastSyncError: null });
         try {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) {
             set({ isLoading: false, hasHydrated: true });
             return;
@@ -404,6 +423,7 @@ export const useGrowthStore = create<GrowthState>()(
             })
           );
 
+          if (!stillCurrent()) return;
           // ③ 拉云端（过滤软删除 + irrigated 归档）
           const { data, error } = await supabase
             .from('bottles')
@@ -413,6 +433,7 @@ export const useGrowthStore = create<GrowthState>()(
             .neq('status', 'irrigated')
             .order('created_at', { ascending: true });
 
+          if (!stillCurrent()) return;
           if (error) {
             set({ isLoading: false, hasHydrated: true, lastSyncError: error.message });
             return;
@@ -436,6 +457,7 @@ export const useGrowthStore = create<GrowthState>()(
               : null,
           });
         } catch (err) {
+          if (!stillCurrent()) return;
           if (import.meta.env.DEV) console.warn('[GrowthStore] fetchBottles failed', err);
           set({
             isLoading: false,

@@ -1,18 +1,12 @@
 import UIKit
 import Capacitor
+import Security
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
-    private var hasRegisteredSeedayIAP = false
-    private var iapRegistrationRetryCount = 0
-    private let maxIAPRegistrationRetries = 30
-
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Capacitor 7 does not emit a "capacitorDidLoad" notification.
-        // Register the in-app IAP bridge once the bridge view controller becomes available.
-        scheduleSeedayIAPRegistrationIfNeeded()
         DispatchQueue.main.async { [weak self] in
             self?.applyWebViewScrollBehavior()
         }
@@ -36,7 +30,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func applicationDidBecomeActive(_ application: UIApplication) {
         applyWebViewScrollBehavior()
-        scheduleSeedayIAPRegistrationIfNeeded()
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
@@ -69,6 +62,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         #endif
 
         let scrollView = webView.scrollView
+        scrollView.isScrollEnabled = false
         scrollView.bounces = false
         scrollView.alwaysBounceVertical = false
         scrollView.showsVerticalScrollIndicator = false
@@ -116,37 +110,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return nil
     }
 
-    private func scheduleSeedayIAPRegistrationIfNeeded() {
-        guard !hasRegisteredSeedayIAP else { return }
-
-        guard let bridgeVC = findBridgeViewController(from: window?.rootViewController),
-              let bridge = bridgeVC.bridge else {
-            retrySeedayIAPRegistrationIfNeeded()
-            return
-        }
-
-        if bridge.plugin(withName: "SeedayIAP") == nil {
-            bridge.registerPluginInstance(SeedayIAPPlugin())
-        }
-
-        hasRegisteredSeedayIAP = true
-    }
-
-    private func retrySeedayIAPRegistrationIfNeeded() {
-        guard !hasRegisteredSeedayIAP else { return }
-        guard iapRegistrationRetryCount < maxIAPRegistrationRetries else { return }
-
-        iapRegistrationRetryCount += 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            self?.scheduleSeedayIAPRegistrationIfNeeded()
-        }
-    }
-
     // Exclude WKWebView's localStorage from iCloud backup.
     // All user data in these directories is synced to Supabase and recoverable
     // after login, so including it in backups wastes space with no user benefit.
-    // Preferences (NSUserDefaults) are intentionally kept to preserve auth session
-    // and reminder settings across device restores.
     private func excludeWebKitStorageFromBackup() {
         let manager = FileManager.default
         guard let libraryURL = manager.urls(for: .libraryDirectory, in: .userDomainMask).first else { return }
@@ -160,4 +126,117 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         try? url.setResourceValues(values)
     }
 
+}
+
+
+final class SeedayBridgeViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        bridge?.registerPluginInstance(SeedayIAPPlugin())
+        bridge?.registerPluginInstance(SeedayImagePicker())
+        bridge?.registerPluginInstance(SeedayKeyboardPlugin())
+        bridge?.registerPluginInstance(SeedayAuthStoragePlugin())
+    }
+}
+
+@objc(SeedayAuthStorage)
+public class SeedayAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "SeedayAuthStorage"
+    public let jsName = "SeedayAuthStorage"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "get", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise)
+    ]
+
+    private func query(for call: CAPPluginCall) -> [String: Any]? {
+        guard let key = call.getString("key"), !key.isEmpty else {
+            call.reject("missing_storage_key")
+            return nil
+        }
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "com.seeday.app") + ".session",
+            kSecAttrAccount as String: key
+        ]
+    }
+
+    @objc func get(_ call: CAPPluginCall) {
+        guard var query = query(for: call) else { return }
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            call.resolve(["value": NSNull()])
+        } else if status == errSecSuccess, let data = result as? Data, let value = String(data: data, encoding: .utf8) {
+            call.resolve(["value": value])
+        } else {
+            call.reject("secure_storage_read_failed")
+        }
+    }
+
+    @objc func set(_ call: CAPPluginCall) {
+        guard var query = query(for: call) else { return }
+        guard let value = call.getString("value") else {
+            call.reject("missing_storage_value")
+            return
+        }
+        let attributes: [String: Any] = [
+            kSecValueData as String: Data(value.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            query.merge(attributes) { _, new in new }
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
+        if status == errSecSuccess { call.resolve() }
+        else { call.reject("secure_storage_write_failed") }
+    }
+
+    @objc func remove(_ call: CAPPluginCall) {
+        guard let query = query(for: call) else { return }
+        let status = SecItemDelete(query as CFDictionary)
+        if status == errSecSuccess || status == errSecItemNotFound { call.resolve() }
+        else { call.reject("secure_storage_delete_failed") }
+    }
+}
+
+// UIKit keyboard notifications keep the WebView fixed without modifying UIKit classes.
+@objc(SeedayKeyboard)
+public class SeedayKeyboardPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "SeedayKeyboard"
+    public let jsName = "SeedayKeyboard"
+    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "hide", returnType: CAPPluginReturnPromise)]
+
+    public override func load() {
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(keyboardFrameChanged(_:)),
+                           name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardHidden(_:)),
+                           name: UIResponder.keyboardWillHideNotification, object: nil)
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc func hide(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [weak self] in
+            self?.bridge?.webView?.window?.endEditing(true)
+            call.resolve()
+        }
+    }
+
+    @objc private func keyboardFrameChanged(_ notification: Notification) {
+        guard let view = bridge?.webView,
+              let window = view.window,
+              let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let overlap = view.bounds.intersection(view.convert(frame, from: window.screen.coordinateSpace))
+        let height = !overlap.isNull && overlap.maxY >= view.bounds.maxY - 1 ? overlap.height : 0
+        notifyListeners("keyboardHeightChanged", data: ["height": height])
+    }
+
+    @objc private func keyboardHidden(_ notification: Notification) {
+        notifyListeners("keyboardHeightChanged", data: ["height": 0])
+    }
 }

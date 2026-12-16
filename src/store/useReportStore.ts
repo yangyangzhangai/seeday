@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/report/README.md
+import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { supabase } from '../api/supabase';
@@ -136,7 +137,9 @@ export const useReportStore = create<ReportState>()(
       lastFetchedAt: null,
 
       fetchReports: async () => {
+        const stillCurrent = captureStorageGuard();
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) return;
         if (!session) return;
 
         try {
@@ -146,6 +149,7 @@ export const useReportStore = create<ReportState>()(
             .eq('user_id', session.user.id)
             .order('date', { ascending: false });
 
+          if (!stillCurrent()) return;
           if (error) throw error;
 
           if (data && data.length > 0) {
@@ -175,6 +179,7 @@ export const useReportStore = create<ReportState>()(
       },
 
       updateReport: async (id, updates) => {
+        const stillCurrent = captureStorageGuard();
         const existingReport = get().reports.find((report) => report.id === id);
         if (!existingReport) {
           return;
@@ -203,6 +208,7 @@ export const useReportStore = create<ReportState>()(
         }
 
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) return;
         if (!session) {
           useOutboxStore.getState().enqueue({
             kind: 'report.upsert',
@@ -221,6 +227,7 @@ export const useReportStore = create<ReportState>()(
 
         if (Object.keys(dbUpdates).length > 0) {
           const { error } = await supabase.from('reports').update(dbUpdates).eq('id', id).eq('user_id', session.user.id);
+          if (!stillCurrent()) return;
           if (error) {
             useOutboxStore.getState().enqueue({
               kind: 'report.upsert',
@@ -234,6 +241,7 @@ export const useReportStore = create<ReportState>()(
         }
       },
       generateReport: async (type, date, customEndDate) => {
+        const stillCurrent = captureStorageGuard();
         const todoStore = useTodoStore.getState();
         const chatStore = useChatStore.getState();
         const moodStore = useMoodStore.getState();
@@ -247,6 +255,7 @@ export const useReportStore = create<ReportState>()(
         const { start, end } = getDateRange(type, date, customEndDate);
         const messages = await chatStore.getMessagesForDateRange(start, end);
 
+        if (!stillCurrent()) return '';
         const generatedReport = createGeneratedReport({
           type,
           date,
@@ -280,6 +289,16 @@ export const useReportStore = create<ReportState>()(
        * Step 3: 调用日记 API 生成 AI 日记
        */
       generateAIDiary: async (reportId) => {
+        const stillCurrent = captureStorageGuard();
+        const consent = useAuthStore.getState().accountState;
+        const canApply = () => {
+          if (!stillCurrent()) return false;
+          const latest = useAuthStore.getState().accountState;
+          if (latest?.aiConsentStatus === consent?.aiConsentStatus
+            && latest?.aiConsentUpdatedAt === consent?.aiConsentUpdatedAt) return true;
+          get().updateReport(reportId, { analysisStatus: 'idle' });
+          return false;
+        };
         const state = get();
         const report = state.reports.find((r) => r.id === reportId);
         if (!report) return;
@@ -301,6 +320,7 @@ export const useReportStore = create<ReportState>()(
           const start = new Date(report.startDate ?? report.date);
           const end = new Date(report.endDate ?? report.date);
           const messages = await chatStore.getMessagesForDateRange(start, end);
+          if (!canApply()) return;
           const generationStats = report.type === 'daily'
             ? createGeneratedReport({
               type: report.type,
@@ -329,6 +349,7 @@ export const useReportStore = create<ReportState>()(
             mode: isPlus ? 'full' : 'teaser',
           });
 
+          if (!canApply()) return;
           if (result.computed) {
             set((current) => ({
               computedHistory: [...current.computedHistory.slice(-6), result.computed],
@@ -339,6 +360,7 @@ export const useReportStore = create<ReportState>()(
           const diaryPageSnapshot = report.type === 'daily' && generationStats
             ? await generateDiaryPageSnapshot(generationStats, snapshotLang)
             : undefined;
+          if (!canApply()) return;
           get().updateReport(reportId, {
             aiAnalysis: isPlus ? result.content : report.aiAnalysis,
             teaserText: isPlus ? report.teaserText : result.content,
@@ -349,6 +371,7 @@ export const useReportStore = create<ReportState>()(
           });
 
         } catch (error) {
+          if (!canApply()) return;
           if (import.meta.env.DEV) {
             console.error('[Diary] 生成 AI 日记失败:', error);
           }
@@ -377,9 +400,11 @@ export const useReportStore = create<ReportState>()(
         }
         if (diarySnapshotUpgradeRequests.has(reportId)) return;
 
+        const stillCurrent = captureStorageGuard();
         const request = upgradeDiaryPageSnapshot(storedSnapshot);
         diarySnapshotUpgradeRequests.set(reportId, request);
         void request.then((upgradedSnapshot) => {
+          if (!stillCurrent()) return;
           const latest = get().reports.find(item => item.id === reportId);
           if (!latest?.stats || latest.stats.diaryPageSnapshot?.version !== 1) return;
           get().updateReport(reportId, {
@@ -395,7 +420,7 @@ export const useReportStore = create<ReportState>()(
       storage: createScopedJSONStorage<Partial<ReportState>>('report'),
       skipHydration: true,
       partialize: (state) => ({
-        reports: state.reports.map(r => ({
+        reports: state.reports.map((r): Report => ({
           ...r,
           analysisStatus: (r.aiAnalysis || r.teaserText) ? 'success' : 'idle',
           errorMessage: undefined,

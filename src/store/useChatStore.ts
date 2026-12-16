@@ -1,4 +1,6 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
+import { loadChatDate } from './chatDateActions';
+import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
 import { persist } from 'zustand/middleware';
@@ -23,7 +25,7 @@ import { classifyRecordActivityType } from '../lib/activityType';
 import { queueBackfillLegacyActivityTypes } from './chatStoreLegacy';
 import { useTimingStore } from './useTimingStore';
 import type { ChatState, Message, MoodDescription, SendMessageOptions, YesterdaySummary } from './useChatStore.types';
-export type { ChatState, Message, MoodDescription, SendMessageOptions, YesterdaySummary } from './useChatStore.types';
+export type { ChatState, MessageType, Message, MoodDescription, SendMessageOptions, YesterdaySummary } from './useChatStore.types';
 import {
   finalizeCrossDayOngoingMessages,
   reconcileConcurrentOngoingMessages,
@@ -74,7 +76,9 @@ export const useChatStore = create<ChatState>()(
       activeViewDateStr: null,
       dateCache: {},
       fetchMessages: async () => {
+        const stillCurrent = captureStorageGuard();
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) return;
         if (!session) {
           const nowMs = Date.now();
           const { messages: finalizedMessages } = finalizeCrossDayOngoingMessages(
@@ -109,6 +113,7 @@ export const useChatStore = create<ChatState>()(
             });
           }
 
+          if (!stillCurrent()) return;
           const todayStart = new Date();
           todayStart.setHours(0, 0, 0, 0);
           const todayStartMs = todayStart.getTime();
@@ -125,6 +130,7 @@ export const useChatStore = create<ChatState>()(
             .gte('timestamp', todayStartMs)
             .order('timestamp', { ascending: true });
 
+          if (!stillCurrent()) return;
           if (todayError) throw todayError;
 
           const { data: latestBeforeToday, error: latestBeforeTodayError } = await supabase
@@ -135,6 +141,7 @@ export const useChatStore = create<ChatState>()(
             .order('timestamp', { ascending: false })
             .limit(50);
 
+          if (!stillCurrent()) return;
           if (latestBeforeTodayError) throw latestBeforeTodayError;
 
           queueBackfillLegacyActivityTypes(todayData || [], session.user.id);
@@ -169,6 +176,7 @@ export const useChatStore = create<ChatState>()(
               .lt('timestamp', targetDateEndMs)
               .order('timestamp', { ascending: true });
 
+            if (!stillCurrent()) return;
             if (previousDayError) throw previousDayError;
 
             const safePreviousDayData = filterLegacyChatRows(previousDayData || []);
@@ -184,7 +192,9 @@ export const useChatStore = create<ChatState>()(
             };
           }
 
-          const merged = mergeCloudMessagesWithLocal(messages, get().messages).mergedMessages;
+          const viewingHistory = !!get().activeViewDateStr && get().activeViewDateStr !== todayStr;
+          const local = viewingHistory ? get().dateCache[todayStr] ?? [] : get().messages;
+          const merged = mergeCloudMessagesWithLocal(messages, local).mergedMessages;
           const reconciliation = reconcileConcurrentOngoingMessages(merged);
           const mergedMessages = reconciliation.messages;
           reconciliation.finalized.forEach(({ id, duration }) => {
@@ -194,7 +204,7 @@ export const useChatStore = create<ChatState>()(
 
           const prunedCache = pruneDateCache({ ...get().dateCache, [todayStr]: mergedMessages });
           set({
-            messages: mergedMessages,
+            messages: viewingHistory ? get().messages : mergedMessages,
             lastFetchedAt: Date.now(),
             oldestLoadedDate: todayStr,
             hasMoreHistory: !!yesterdaySummary,
@@ -212,15 +222,18 @@ export const useChatStore = create<ChatState>()(
             }),
           });
         } finally {
-          set({ isLoading: false, hasInitialized: true });
+          if (stillCurrent()) set({ isLoading: false, hasInitialized: true });
         }
       },
 
       fetchOlderMessages: async () => {
+        const view = get().activeViewDateStr;
+        const stillCurrent = captureStorageGuard();
         const state = get();
         if (state.isLoadingMore || !state.hasMoreHistory || !state.yesterdaySummary) return;
 
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) return;
         if (!session) return;
 
         set({ isLoadingMore: true });
@@ -235,6 +248,7 @@ export const useChatStore = create<ChatState>()(
             .lt('timestamp', dateEndMs)
             .order('timestamp', { ascending: true });
 
+          if (!stillCurrent() || get().activeViewDateStr !== view) return;
           if (error) throw error;
 
           const olderMessages = filterLegacyChatRows(data || []).map(mapDbRowToMessage);
@@ -254,7 +268,7 @@ export const useChatStore = create<ChatState>()(
             }),
           });
         } finally {
-          set({ isLoadingMore: false });
+          if (stillCurrent()) set({ isLoadingMore: false });
         }
       },
 
@@ -262,97 +276,19 @@ export const useChatStore = create<ChatState>()(
         runChatNewDayRefresh(get as () => ChatState, set as never);
       },
 
-      fetchMessagesByDate: async (dateStr: string) => {
-        // 本地有缓存 → 立即渲染，同时后台拉云端
-        const cached = get().dateCache[dateStr];
-        if (cached && cached.length > 0) {
-          set({ messages: cached, activeViewDateStr: dateStr });
-          void get()._refreshDateSilently(dateStr);
-          return;
-        }
-
-        // 本地无缓存 → 先清空当前视图，再等云端（避免 Supabase 失败时残留其他日期数据）
-        set({ messages: [], activeViewDateStr: dateStr });
-
-        const session = await getSupabaseSession();
-        if (!session) return;
-
-        const dayStart = new Date(dateStr + 'T00:00:00').getTime();
-        const dayEnd = new Date(dateStr + 'T23:59:59.999').getTime();
-
-        const { data, error } = await supabase
-          .from('messages')
-          .select('*')
-          .eq('user_id', session.user.id)
-          .gte('timestamp', dayStart)
-          .lte('timestamp', dayEnd)
-          .order('timestamp', { ascending: true });
-
-        if (error) {
-          return;
-        }
-        queueBackfillLegacyActivityTypes(data || [], session.user.id);
-        const msgs = filterLegacyChatRows(data || []).map(mapDbRowToMessage);
-
-        const moodStoreDate = useMoodStore.getState();
-        for (const msg of msgs) {
-          if (msg.mode === 'record' && !msg.isMood && msg.duration != null && !moodStoreDate.getMood(msg.id)) {
-            moodStoreDate.setMood(msg.id, autoDetectMood(msg.content, msg.duration ?? 0, resolveLangForText(msg.content)), 'auto');
-          }
-        }
-
-        set(state => ({
-          messages: msgs,
-          activeViewDateStr: dateStr,
-          dateCache: pruneDateCache({ ...state.dateCache, [dateStr]: msgs }),
-        }));
-      },
-
-      /** 后台静默拉云端数据，合并后有差异才更新缓存和视图 */
-      _refreshDateSilently: async (dateStr: string) => {
-        const session = await getSupabaseSession();
-        if (!session) return;
-
-        const dayStart = new Date(dateStr + 'T00:00:00').getTime();
-        const dayEnd = new Date(dateStr + 'T23:59:59.999').getTime();
-
-        const { data, error } = await supabase
-          .from('messages')
-          .select('*')
-          .eq('user_id', session.user.id)
-          .gte('timestamp', dayStart)
-          .lte('timestamp', dayEnd)
-          .order('timestamp', { ascending: true });
-
-        if (error) return;
-
-        queueBackfillLegacyActivityTypes(data || [], session.user.id);
-        const cloudMsgs = filterLegacyChatRows(data || []).map(mapDbRowToMessage);
-        const localMsgs = get().dateCache[dateStr] ?? [];
-        const { mergedMessages, changed } = mergeCloudMessagesWithLocal(cloudMsgs, localMsgs);
-
-        if (!changed) return;
-
-        const moodStoreDate = useMoodStore.getState();
-        for (const msg of mergedMessages) {
-          if (msg.mode === 'record' && !msg.isMood && msg.duration != null && !moodStoreDate.getMood(msg.id)) {
-            moodStoreDate.setMood(msg.id, autoDetectMood(msg.content, msg.duration ?? 0, resolveLangForText(msg.content)), 'auto');
-          }
-        }
-
-        set(state => ({
-          messages: state.activeViewDateStr === dateStr ? mergedMessages : state.messages,
-          dateCache: pruneDateCache({ ...state.dateCache, [dateStr]: mergedMessages }),
-        }));
-      },
+      fetchMessagesByDate: (dateStr) => loadChatDate(dateStr, get, set, false),
+      _refreshDateSilently: (dateStr) => loadChatDate(dateStr, get, set, true),
 
       loadMessagesForDateRange: async (start: Date, end: Date) => {
+        const stillCurrent = captureStorageGuard();
         const msgs = await get().getMessagesForDateRange(start, end);
+        if (!stillCurrent()) return;
         const dateStr = getLocalDateString(start);
         set(state => ({ dateCache: { ...state.dateCache, [dateStr]: msgs } }));
       },
 
       getMessagesForDateRange: async (start: Date, end: Date) => {
+        const stillCurrent = captureStorageGuard();
         const dateStr = getLocalDateString(start);
         // Only use single-day cache when the requested range is ≤ 1 day.
         // A month-range query (DiaryBookViewer) must not be poisoned by a prior
@@ -362,6 +298,7 @@ export const useChatStore = create<ChatState>()(
         if (cached) return cached;
 
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) return [];
         if (!session) {
           return get().messages.filter(m => m.timestamp >= start.getTime() && m.timestamp <= end.getTime());
         }
@@ -375,6 +312,7 @@ export const useChatStore = create<ChatState>()(
             .lte('timestamp', end.getTime())
             .order('timestamp', { ascending: true });
 
+          if (!stillCurrent()) return [];
           if (error) {
             import.meta.env.DEV && console.error('[getMessagesForDateRange] error', error);
             return [];
@@ -392,6 +330,7 @@ export const useChatStore = create<ChatState>()(
         customTimestamp?: number,
         options?: SendMessageOptions,
       ) => {
+        const stillCurrent = captureStorageGuard();
         const now = customTimestamp ?? Date.now();
         const todayDateStr = getLocalDateString(new Date(now));
         const pendingManualEndIds = Object.keys(get().pendingManualEnds);
@@ -430,6 +369,7 @@ export const useChatStore = create<ChatState>()(
         }));
         const messagePersistenceTask = (async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) {
             useOutboxStore.getState().enqueue({
               kind: 'chat.upsert',
@@ -439,11 +379,13 @@ export const useChatStore = create<ChatState>()(
             return;
           }
           await persistMessageToSupabase(newMessage, session.user.id);
+          if (!stillCurrent()) return;
           // 普通用户输入会结束 active 计时；作息确认已显式管理计时，不重复结束。
           if (!options?.skipTimingEnd) {
             void useTimingStore.getState().endActive(session.user.id);
           }
         })().catch((error) => {
+          if (!stillCurrent()) return;
           const userFacingError = formatUserFacingDiagnostic('消息保存到 Supabase', error, {
             path: 'messages.upsert',
           });
@@ -465,7 +407,7 @@ export const useChatStore = create<ChatState>()(
           });
         });
         if (!options?.skipMoodDetection) {
-          void messagePersistenceTask.then(() => triggerMoodDetection(newMessage.id, content, 'auto', resolveLangForText(content)));
+          void messagePersistenceTask.then(() => stillCurrent() && triggerMoodDetection(newMessage.id, content, 'auto', resolveLangForText(content)));
         }
         if (!options?.activityTypeOverride) {
           const isPlus = useAuthStore.getState().isPlus;
@@ -487,6 +429,7 @@ export const useChatStore = create<ChatState>()(
             habits,
             goals,
           }).then(async (classification) => {
+            if (!stillCurrent()) return;
             set((currentState) => ({
               messages: currentState.messages.map((item) => (
                 item.id === newMessage.id
@@ -503,6 +446,7 @@ export const useChatStore = create<ChatState>()(
               }
             }
             const latestSession = await getSupabaseSession();
+            if (!stillCurrent(latestSession?.user.id)) return;
             if (latestSession) {
               await supabase
                 .from('messages')
@@ -545,6 +489,7 @@ export const useChatStore = create<ChatState>()(
       },
 
       reclassifyRecentInput: async (messageId, nextKind) => {
+        const stillCurrent = captureStorageGuard();
         const state = get();
         const originalMessage = state.messages.find((message) => message.id === messageId);
         const result = buildRecentReclassifyResult(
@@ -599,6 +544,7 @@ export const useChatStore = create<ChatState>()(
         );
 
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) return;
         if (session) {
           await persistReclassifiedMessages(session.user.id, result.patches);
         }
@@ -634,6 +580,7 @@ export const useChatStore = create<ChatState>()(
       },
 
       endActivity: async (id, opts) => {
+        const stillCurrent = captureStorageGuard();
         clearPendingManualEndTimer(id);
         const state = get();
         const target = state.messages.find(m => m.id === id);
@@ -665,6 +612,7 @@ export const useChatStore = create<ChatState>()(
 
         void (async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) {
             useOutboxStore.getState().enqueue({
               kind: 'chat.upsert',
@@ -674,6 +622,7 @@ export const useChatStore = create<ChatState>()(
             return;
           }
           await persistMessageToSupabase(endedMessage, session.user.id);
+          if (!stillCurrent()) return;
           set((currentState) => applyChatMessageSyncState(
             currentState as ChatState,
             id,
@@ -681,6 +630,7 @@ export const useChatStore = create<ChatState>()(
             null,
           ));
         })().catch((error) => {
+          if (!stillCurrent()) return;
           const userFacingError = formatUserFacingDiagnostic('结束活动并同步到 Supabase', error, {
             path: 'messages.upsert:end_activity',
           });
@@ -807,6 +757,7 @@ export const useChatStore = create<ChatState>()(
           habits,
           goals,
         }).then((classification) => {
+          if (!stillCurrent()) return;
           if (!get().messages.some((m) => m.id === id)) return;
           if (classification.matchedBottleId) {
             grantBottleStars(classification.matchedBottleId, 'ai');
@@ -829,6 +780,7 @@ export const useChatStore = create<ChatState>()(
             bottleMatchSource: keywordMatchedBottleId ? 'keyword' : 'none',
           });
         }).catch(() => {
+          if (!stillCurrent()) return;
           const keywordMatchedBottleId = keywordMatchBottleId(target.content, allActiveBottles);
           if (keywordMatchedBottleId) {
             grantBottleStars(keywordMatchedBottleId, 'keyword');
@@ -843,6 +795,7 @@ export const useChatStore = create<ChatState>()(
       },
 
       sendMood: async (content: string, options?: { relatedActivityId?: string }) => {
+        const stillCurrent = captureStorageGuard();
         const now = Date.now();
         const relatedActivityId = options?.relatedActivityId;
         const newMessage: Message = {
@@ -919,6 +872,7 @@ export const useChatStore = create<ChatState>()(
         annotationStore.triggerAnnotation(moodEvent).catch((error) => import.meta.env.DEV && console.error('[annotation] mood trigger failed', error));
         void (async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) {
             useOutboxStore.getState().enqueue({
               kind: 'chat.upsert',
@@ -930,11 +884,13 @@ export const useChatStore = create<ChatState>()(
           const moodMessageToPersist = get().messages.find((message) => message.id === newMessage.id)
             ?? (isCrossDay ? { ...newMessage, detached: true } : newMessage);
           await persistMessageToSupabase(moodMessageToPersist, session.user.id, true);
+          if (!stillCurrent()) return;
           if (!isCrossDay && latestEvent) {
             const updated = get().messages.find(m => m.id === latestEvent.id);
             if (updated) await persistMessageToSupabase(updated, session.user.id);
           }
         })().catch((error) => {
+          if (!stillCurrent()) return;
           const userFacingError = formatUserFacingDiagnostic('心情消息保存到 Supabase', error, {
             path: 'messages.upsert:mood',
           });
@@ -959,8 +915,7 @@ export const useChatStore = create<ChatState>()(
       },
       setHasInitialized: (value) => set({ hasInitialized: value }),
       clearHistory: async () => {
-        clearMessageClassificationTasks();
-        clearAllPendingManualEndTimers();
+        cancelChatTasks();
         set({ messages: [], pendingManualEnds: {}, lastActivityTime: null });
       },
       attachStardustToMessage: (messageId, stardustId, stardustEmoji) => {
@@ -994,3 +949,8 @@ export const useChatStore = create<ChatState>()(
     }
   )
 );
+
+export function cancelChatTasks() {
+  clearMessageClassificationTasks();
+  clearAllPendingManualEndTimers();
+}

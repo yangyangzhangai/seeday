@@ -12,6 +12,9 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "purchaseProduct", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "restorePurchases", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "unfinishedPurchases", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "finishPurchase", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "productPrices", returnType: CAPPluginReturnPromise),
     ]
     private var transactionUpdatesTask: Task<Void, Never>?
 
@@ -50,12 +53,7 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
                 case .success(let verification):
                     switch verification {
                     case .verified(let transaction):
-                        await transaction.finish()
-                        call.resolve([
-                            "transactionId": String(transaction.id),
-                            "originalTransactionId": String(transaction.originalID),
-                            "productId": transaction.productID,
-                        ])
+                        call.resolve(Self.makeTransactionPayload(transaction))
                     case .unverified(_, let error):
                         call.reject("Unverified transaction: \(error.localizedDescription)")
                     }
@@ -80,31 +78,72 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let shouldSync = call.getBool("sync") ?? false
+        let productIds = Set(call.getArray("productIds", String.self) ?? [])
         Task {
             if shouldSync {
                 do { try await AppStore.sync() }
                 catch { call.reject("restore_failed"); return }
             }
-            var latestTransaction: Transaction? = nil
-            var latestDate = Date.distantPast
-
+            var transactions: [Transaction] = []
             for await result in Transaction.currentEntitlements {
-                if case .verified(let transaction) = result, transaction.appAccountToken == token {
-                    if transaction.purchaseDate > latestDate {
-                        latestDate = transaction.purchaseDate
-                        latestTransaction = transaction
-                    }
+                if case .verified(let transaction) = result, productIds.contains(transaction.productID),
+                   transaction.appAccountToken == token || transaction.appAccountToken == nil {
+                    transactions.append(transaction)
                 }
             }
+            let ordered = transactions.sorted {
+                let leftMatch = $0.appAccountToken == token
+                let rightMatch = $1.appAccountToken == token
+                return leftMatch == rightMatch ? $0.purchaseDate > $1.purchaseDate : leftMatch
+            }
+            call.resolve(["transactions": ordered.map(Self.makeTransactionPayload)])
+        }
+    }
 
-            if let transaction = latestTransaction {
-                call.resolve([
-                    "transactionId": String(transaction.id),
-                    "originalTransactionId": String(transaction.originalID),
-                    "productId": transaction.productID,
-                ])
-            } else {
-                call.reject("No active subscriptions found")
+    @objc func unfinishedPurchases(_ call: CAPPluginCall) {
+        guard let token = UUID(uuidString: call.getString("appAccountToken") ?? "") else {
+            call.reject("authentication_required")
+            return
+        }
+        Task {
+            var transactions: [Transaction] = []
+            for await result in Transaction.unfinished {
+                if case .verified(let transaction) = result, transaction.appAccountToken == token,
+                   transaction.revocationDate == nil, !transaction.isUpgraded,
+                   (transaction.expirationDate ?? .distantFuture) > Date() {
+                    transactions.append(transaction)
+                }
+            }
+            call.resolve(["transactions": transactions.sorted { $0.purchaseDate > $1.purchaseDate }.map(Self.makeTransactionPayload)])
+        }
+    }
+
+    @objc func finishPurchase(_ call: CAPPluginCall) {
+        guard let token = UUID(uuidString: call.getString("appAccountToken") ?? ""),
+              let id = call.getString("transactionId") else {
+            call.reject("authentication_required")
+            return
+        }
+        Task {
+            for await result in Transaction.unfinished {
+                if case .verified(let transaction) = result, String(transaction.id) == id,
+                   transaction.appAccountToken == token {
+                    await transaction.finish()
+                    break
+                }
+            }
+            call.resolve()
+        }
+    }
+
+    @objc func productPrices(_ call: CAPPluginCall) {
+        let ids = call.getArray("productIds", String.self) ?? []
+        Task {
+            do {
+                let products = try await Product.products(for: ids)
+                call.resolve(["prices": Dictionary(uniqueKeysWithValues: products.map { ($0.id, $0.displayPrice) })])
+            } catch {
+                call.reject("iap_client_not_ready")
             }
         }
     }
@@ -119,11 +158,9 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
                 if Task.isCancelled { break }
 
                 switch result {
-                case .verified(let transaction):
-                    await transaction.finish()
-                    let payload = Self.makeTransactionPayload(transaction)
+                case .verified:
                     guard let plugin = self else { break }
-                    await plugin.notifyTransactionUpdated(payload)
+                    await plugin.notifyTransactionUpdated()
                 case .unverified(_, let error):
                     CAPLog.print("⚡️  SeedayIAP: unverified transaction update: \(error.localizedDescription)")
                 }
@@ -132,8 +169,8 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @MainActor
-    private func notifyTransactionUpdated(_ payload: [String: Any]) {
-        notifyListeners("iapTransactionUpdated", data: payload)
+    private func notifyTransactionUpdated() {
+        notifyListeners("iapTransactionUpdated", data: [:])
     }
 
     private static func makeTransactionPayload(_ transaction: Transaction) -> [String: Any] {

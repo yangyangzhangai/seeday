@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> src/store/README.md
+import { captureStorageGuard } from '../store/storageScope';
 import { useEffect } from 'react';
 import { logSupabaseAuthDebug, refreshSupabaseSession } from '../lib/supabase-utils';
 import { useChatStore } from '../store/useChatStore';
@@ -19,8 +20,9 @@ export function useNetworkSync(): void {
       const user = useAuthStore.getState().user;
       if (!user) return;
 
+      const current = captureStorageGuard();
       void useOutboxStore.getState().flush(user.id)
-        .then(() => useReminderStore.getState().syncCloudResponses(user.id))
+        .then(() => current(user.id) ? useReminderStore.getState().syncCloudResponses(user.id) : undefined)
         .catch(() => {});
 
       // Push pending todos and re-pull cloud state
@@ -30,7 +32,7 @@ export function useNetworkSync(): void {
       void useStardustStore
         .getState()
         .syncPendingStardusts()
-        .then(() => useStardustStore.getState().fetchStardusts())
+        .then(() => current(user.id) ? useStardustStore.getState().fetchStardusts() : undefined)
         .catch(() => {});
     }
 

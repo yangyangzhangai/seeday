@@ -458,7 +458,6 @@ export const useAnnotationStore = create<AnnotationStore>()(
             eventData: event.data,
             debugPrompts: import.meta.env.DEV,
             userContext: {
-              userId: useAuthStore.getState().user?.id,
               todayActivities: activities.length,
               todayDuration: totalDuration,
               currentHour: nowDate.getHours(),

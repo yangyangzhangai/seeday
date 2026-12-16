@@ -110,9 +110,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const payload = (req.body ?? {}) as Partial<LiveInputTelemetryIngestRequest & PlantAssetTelemetryRequest> & {
     eventType?: string;
+    rawInput?: unknown; // Older clients only. Used as a length fallback, never persisted.
   };
   const client = auth.adminClient ?? auth.userClient;
-  const shouldStoreRawText = process.env.LIVE_INPUT_TELEMETRY_STORE_RAW_TEXT === 'true';
 
   if (shouldHandlePlantAssetTelemetry(payload)) {
     const requestedPlantId = normalizeOptionalString(payload.requestedPlantId, 128);
@@ -158,8 +158,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (payload.eventType === 'classification') {
     const rawInput = typeof payload.rawInput === 'string' ? payload.rawInput.trim() : '';
-    if (!rawInput) {
-      jsonError(res, 400, 'Missing rawInput');
+    const inputLength = normalizeInputLength(payload.inputLength, rawInput);
+    if (inputLength <= 0) {
+      jsonError(res, 400, 'Missing input length');
       return;
     }
 
@@ -171,15 +172,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const row = {
       user_id: auth.user.id,
       event_type: 'classification',
-      raw_input: shouldStoreRawText ? rawInput : null,
-      input_length: normalizeInputLength(payload.inputLength, rawInput),
+      raw_input: null,
+      input_length: inputLength,
       kind: payload.kind,
       internal_kind: payload.internalKind,
       confidence: payload.confidence,
       reasons: normalizeReasons(payload.reasons),
       related_activity_id: normalizeOptionalString(payload.relatedActivityId),
       contains_mood_signal: Boolean(payload.containsMoodSignal),
-      extracted_mood: normalizeOptionalString(payload.extractedMood, 64),
+      extracted_mood: null,
       message_id: normalizeOptionalString(payload.messageId),
       session_id: normalizeOptionalString(payload.sessionId),
       lang: normalizeOptionalString(payload.lang, 16),
@@ -212,7 +213,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const row = {
       user_id: auth.user.id,
       event_type: 'correction',
-      raw_input: shouldStoreRawText && rawInput ? rawInput : null,
+      raw_input: null,
       input_length: normalizeInputLength(payload.inputLength, rawInput),
       from_kind: payload.fromKind,
       to_kind: payload.toKind,

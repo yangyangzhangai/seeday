@@ -1,11 +1,11 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/auth/README.md
 import { create } from 'zustand';
 import { supabase } from '../api/supabase';
-import { callDeleteAccountAPI } from '../api/client';
 import { getSupabaseSession } from '../lib/supabase-utils';
 import { formatUserFacingDiagnostic, logDiagnostic } from '../lib/diagnostics';
 import { useAnnotationStore } from './useAnnotationStore';
 import { createAuthAccountActions } from './authStoreAccountActions';
+import { submitAccountDeletion } from './authAccountDeletion';
 import { syncLocalDataToSupabase } from './authDataSyncHelpers';
 import {
   DEFAULT_PREFERENCES,
@@ -38,15 +38,15 @@ import {
 } from './authLocalOwnerHelpers';
 import { resolveLocalDataMigrationDecision } from './authLocalMigrationPolicy';
 import {
-  clearPendingAccountStateWrite,
   deriveLegacyAccountState,
+  mergeAccountState,
   getPendingAccountStateWrite,
   preserveAccountStateForSameUser,
   resolveEffectiveAccountState,
 } from './authAccountStateHelpers';
 import {
   ensureCloudUserAccountState,
-  fetchCloudUserAccountState,
+  consentFields,
   flushPendingAccountStateWriteToCloud,
 } from './authAccountStateCloudStore';
 import {
@@ -65,6 +65,9 @@ import {
   migrateMetadataProfileToCloud,
 } from './authProfileCloudStore';
 import {
+  captureAccountScope,
+  captureStorageGuard,
+  isAccountScopeCurrent,
   isMultiAccountIsolationV2Enabled,
   logStorageScopeEvent,
   resolveStorageScopeForUser,
@@ -90,17 +93,19 @@ type MigrationDecision = ReturnType<typeof resolveLocalDataMigrationDecision>;
 
 let authStateListenerRegistered = false;
 
-async function checkAndHandlePendingDeletion(user: { id: string; user_metadata?: Record<string, unknown> }): Promise<void> {
+async function checkAndHandlePendingDeletion(
+  user: { id: string; user_metadata?: Record<string, unknown> },
+  get: () => AuthState,
+): Promise<void> {
   const pendingAt = user.user_metadata?.pending_deletion_at;
   if (!pendingAt || typeof pendingAt !== 'string') return;
   const deletionTime = new Date(pendingAt).getTime();
   const now = Date.now();
-  if (now < deletionTime) {
+  if (!Number.isFinite(deletionTime) || now < deletionTime) {
     return;
   }
   try {
-    await callDeleteAccountAPI();
-    await supabase.auth.signOut({ scope: 'global' });
+    await submitAccountDeletion(captureAccountScope(user.id), () => get().user);
   } catch {
     // Keep pending flag for next sign-in retry.
   }
@@ -160,15 +165,20 @@ function applyUserSnapshot(
       membershipSource: membershipSourceToAccountPlanSource(membership.source),
     })
     : null;
+  // A saved onboarding snapshot is never proof of permission to transmit AI data.
+  const restoredState = pendingAccountState?.aiConsentStatus === 'granted'
+    ? { ...pendingAccountState, aiConsentStatus: 'unknown' as const }
+    : pendingAccountState;
   const resolvedAccountState = safeUser
     ? resolveEffectiveAccountState({
       fallbackState: fallbackAccountState,
-      pendingState: pendingAccountState ?? options.preservedAccountState ?? null,
+      pendingState: options.preservedAccountState ?? restoredState,
     })
     : null;
 
   set({
     user: safeUser,
+    ...(!options.preservedAccountState ? { consentLoadedFor: null } : {}),
     ...(options.loading !== undefined ? { loading: options.loading } : {}),
     ...(options.initializationStage !== undefined ? { initializationStage: options.initializationStage } : {}),
     preferences: nextPreferences,
@@ -235,12 +245,28 @@ function runSignedInBackgroundTasks(params: {
 }): void {
   const { user, set, get, migrationDecision, localSnapshot, source } = params;
   const userId = user.id;
+  const origin = captureAccountScope(userId);
+  const active = () => isAccountScopeCurrent(origin, get().user?.id);
+  if (!active()) return;
+  runAuthBackgroundTask(`${source}.account_state`, async () => {
+    const initial = get().accountState;
+    if (!initial) return;
+    const cloud = await ensureCloudUserAccountState(userId, initial);
+    if (!active()) return;
+    const current = get().accountState;
+    const pending = getPendingAccountStateWrite(userId);
+    const resolved = resolveEffectiveAccountState({ fallbackState: current, cloudState: cloud, pendingState: pending });
+    const changed = current?.aiConsentUpdatedAt !== initial.aiConsentUpdatedAt;
+    set({ accountState: changed && current ? mergeAccountState(resolved, consentFields(current)) : resolved,
+      consentLoadedFor: userId });
+    if (pending && active()) await flushPendingAccountStateWriteToCloud(userId);
+  });
 
   runAuthBackgroundTask(`${source}.fresh_user_metadata`, async () => {
     const startedAt = Date.now();
     const { data, error } = await supabase.auth.getUser();
     if (error) throw error;
-    if (!data?.user) return;
+    if (!active() || data?.user?.id !== userId) return;
     const currentState = get();
     const freshSnapshot = applyUserSnapshot(set, data.user, {
       preservedAvatarUrl: currentState.user?.user_metadata?.avatar_url ?? null,
@@ -256,17 +282,12 @@ function runSignedInBackgroundTasks(params: {
       }),
     });
     const cloudProfileState = await fetchCloudUserProfileState(data.user);
-    const cloudAccountState = await fetchCloudUserAccountState(data.user.id);
+    if (!active()) return;
     const userWithCloudAvatar = applyCloudAvatarToUser(data.user, cloudProfileState.avatarUrl);
     set({
       user: userWithCloudAvatar,
       longTermProfileEnabled: cloudProfileState.longTermProfileEnabled,
       userProfileV2: cloudProfileState.userProfileV2,
-      accountState: resolveEffectiveAccountState({
-        fallbackState: freshSnapshot.accountState,
-        pendingState: freshSnapshot.pendingAccountState,
-        cloudState: cloudAccountState,
-      }),
     });
     hydrateGrowthDailyGoalFromMeta(freshSnapshot.meta);
     queuePreferenceSnapshotIfNeeded(freshSnapshot);
@@ -280,18 +301,16 @@ function runSignedInBackgroundTasks(params: {
   runAuthBackgroundTask(`${source}.metadata_maintenance`, async () => {
     const currentUser = get().user ?? user;
     const updatedLoginUser = await ensureTodayLoginDay(currentUser);
+    if (!active()) return;
     const updatedLanguageUser = await ensureCloudLanguageMetadata(updatedLoginUser);
+    if (!active()) return;
     if (updatedLanguageUser !== currentUser) {
       set({ user: applyCloudAvatarToUser(updatedLanguageUser, currentUser?.user_metadata?.avatar_url ?? null) });
     }
 
     const activeUser = get().user ?? updatedLanguageUser;
     const migratedProfileState = await migrateMetadataProfileToCloud(activeUser);
-    const localAccountState = get().accountState ?? localSnapshot?.accountState ?? null;
-    if (localAccountState) {
-      const ensuredAccountState = await ensureCloudUserAccountState(activeUser.id, localAccountState);
-      set({ accountState: resolveEffectiveAccountState({ fallbackState: localAccountState, cloudState: ensuredAccountState }) });
-    }
+    if (!active()) return;
     set({
       user: applyCloudAvatarToUser(activeUser, migratedProfileState.avatarUrl),
       longTermProfileEnabled: migratedProfileState.longTermProfileEnabled,
@@ -299,16 +318,10 @@ function runSignedInBackgroundTasks(params: {
     });
 
     const flushedProfile = await flushPendingProfileWriteToCloud(activeUser.id);
-    if (flushedProfile) {
+    if (active() && flushedProfile) {
       set({ userProfileV2: flushedProfile });
     }
-    const flushedAccountState = await flushPendingAccountStateWriteToCloud(activeUser.id);
-    if (flushedAccountState) {
-      clearPendingAccountStateWrite(activeUser.id);
-      set({ accountState: flushedAccountState });
-    }
-
-    if (localSnapshot) {
+    if (active() && localSnapshot) {
       queuePreferenceSnapshotIfNeeded(localSnapshot);
     }
   });
@@ -316,18 +329,11 @@ function runSignedInBackgroundTasks(params: {
   runAuthBackgroundTask(`${source}.cloud_profile_refresh`, async () => {
     const activeUser = get().user ?? user;
     const cloudProfileState = await fetchCloudUserProfileState(activeUser);
-    const cloudAccountState = await fetchCloudUserAccountState(activeUser.id);
-    const currentAccountState = get().accountState ?? localSnapshot?.accountState ?? null;
-    const pendingAccountState = getPendingAccountStateWrite(activeUser.id);
+    if (!active()) return;
     set({
       user: applyCloudAvatarToUser(activeUser, cloudProfileState.avatarUrl),
       longTermProfileEnabled: cloudProfileState.longTermProfileEnabled,
       userProfileV2: cloudProfileState.userProfileV2,
-      accountState: resolveEffectiveAccountState({
-        fallbackState: currentAccountState,
-        pendingState: pendingAccountState,
-        cloudState: cloudAccountState,
-      }),
     });
   });
 
@@ -335,25 +341,29 @@ function runSignedInBackgroundTasks(params: {
     if (migrationDecision?.action === 'sync_local_to_cloud') {
       await syncLocalDataToSupabase(userId, {
         currentUser: get().user ?? user,
-        onUserUpdated: (updatedUser) => set({ user: applyCloudAvatarToUser(updatedUser, get().user?.user_metadata?.avatar_url ?? null) }),
+        onUserUpdated: (updatedUser) => {
+          if (active()) set({ user: applyCloudAvatarToUser(updatedUser, get().user?.user_metadata?.avatar_url ?? null) });
+        },
       });
     }
 
+    if (!active()) return;
     if (migrationDecision?.action !== 'block_unknown_owner') {
       await useAnnotationStore.getState().syncLocalAnnotations(userId);
     }
 
-    await refreshDomainStoresForSession(userId);
+    if (active()) await refreshDomainStoresForSession(userId);
   });
 
   runAuthBackgroundTask(`${source}.activity_streak`, async () => {
     await updateLoginStreak(userId);
+    if (!active()) return;
     const streak = await fetchActivityStreak(userId);
-    set({ activityStreak: streak });
+    if (active()) set({ activityStreak: streak });
   });
 
   runAuthBackgroundTask(`${source}.pending_deletion_check`, async () => {
-    await checkAndHandlePendingDeletion(get().user ?? user);
+    await checkAndHandlePendingDeletion(user, get);
   });
 }
 
@@ -365,10 +375,23 @@ function registerAuthStateListener(set: AuthSet, get: () => AuthState): void {
     const previousState = get();
     const previousUser = previousState.user;
     const currentUser = session?.user || null;
+    const changedAccount = currentUser && previousUser?.id !== currentUser.id;
+    const signedInScope = changedAccount
+      ? setScopeForAuthUser(currentUser.id, 'onAuthStateChange:signed-in') : null;
+    if (signedInScope && currentUser) {
+      const current = captureStorageGuard();
+      applyLegacyScopeMigrationIfAllowed(signedInScope, 'onAuthStateChange:signed-in', currentUser.id);
+      const startedAt = Date.now();
+      await rehydrateAllDomainPersistStores();
+      if (!current(currentUser.id)) return;
+      logDiagnostic('info', 'auth.store.auth_state.rehydrate.done', {
+        elapsedMs: Date.now() - startedAt, userId: currentUser.id,
+      });
+    }
     const snapshot = applyUserSnapshot(set, currentUser, {
       loading: false,
       initializationStage: null,
-      preservedAvatarUrl: previousUser?.user_metadata?.avatar_url ?? null,
+      preservedAvatarUrl: previousUser?.id === currentUser?.id ? previousUser?.user_metadata?.avatar_url ?? null : null,
       preservedProfile: preserveProfileForSameUser({
         previousUserId: previousUser?.id,
         currentUserId: currentUser?.id,
@@ -387,20 +410,7 @@ function registerAuthStateListener(set: AuthSet, get: () => AuthState): void {
       hydrateGrowthDailyGoalFromMeta(snapshot.meta);
     }
 
-    const isNewOrSwitchedAccount =
-      event === 'SIGNED_IN' && currentUser && (!previousUser || previousUser.id !== currentUser.id);
-
-    if (isNewOrSwitchedAccount && currentUser) {
-      const signedInScope = setScopeForAuthUser(currentUser.id, 'onAuthStateChange:signed-in');
-      applyLegacyScopeMigrationIfAllowed(signedInScope, 'onAuthStateChange:signed-in', currentUser.id);
-
-      const rehydrateStartedAt = Date.now();
-      await rehydrateAllDomainPersistStores();
-      logDiagnostic('info', 'auth.store.auth_state.rehydrate.done', {
-        elapsedMs: Date.now() - rehydrateStartedAt,
-        userId: currentUser.id,
-      });
-
+    if (signedInScope && currentUser) {
       const owner = readLocalDataOwner();
       const hasLocalData = hasAnyLocalDataToMigrate();
       const migrationDecision = resolveLocalDataMigrationDecision({
@@ -410,7 +420,7 @@ function registerAuthStateListener(set: AuthSet, get: () => AuthState): void {
         isolationV2Enabled: isMultiAccountIsolationV2Enabled(),
       });
 
-      if (migrationDecision.action === 'clear_local') {
+      if (migrationDecision.action === 'clear_local' && !isMultiAccountIsolationV2Enabled()) {
         clearLocalDomainStores(signedInScope);
       } else if (migrationDecision.action === 'block_unknown_owner') {
         logStorageScopeEvent('unknown_owner_migration_blocked', {
@@ -431,8 +441,10 @@ function registerAuthStateListener(set: AuthSet, get: () => AuthState): void {
     } else if (event === 'SIGNED_OUT') {
       const signedOutScope = resolveStorageScopeForUser(previousUser?.id || null);
       setScopeForAuthUser(null, 'onAuthStateChange:signed-out');
-      clearLocalDomainStores(signedOutScope);
+      clearLocalDomainStores(signedOutScope, true);
+      const current = captureStorageGuard();
       await rehydrateAllDomainPersistStores();
+      if (!current()) return;
       markLocalDataOwnerAnonymous();
       set({
         preferences: DEFAULT_PREFERENCES,
@@ -456,6 +468,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   longTermProfileEnabled: false,
   userProfileV2: null,
   accountState: null,
+  consentLoadedFor: null,
   membershipPlan: DEFAULT_MEMBERSHIP_STATE.plan,
   membershipSource: DEFAULT_MEMBERSHIP_STATE.source,
   isPlus: DEFAULT_MEMBERSHIP_STATE.isPlus,
@@ -497,7 +510,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       setStage('local_cache_restore');
       const rehydrateStartedAt = Date.now();
+      const current = captureStorageGuard();
       await rehydrateAllDomainPersistStores();
+      if (!current()) return;
       logDiagnostic('info', 'auth.store.initialize.rehydrate.done', {
         elapsedMs: Date.now() - rehydrateStartedAt,
         userId: session?.user?.id ?? null,
@@ -513,7 +528,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           currentUserId: session.user.id,
           isolationV2Enabled: isMultiAccountIsolationV2Enabled(),
         });
-        if (migrationDecision.action === 'clear_local') {
+        if (migrationDecision.action === 'clear_local' && !isMultiAccountIsolationV2Enabled()) {
           setStage('clear_mismatched_local_data');
           clearLocalDomainStores(initialScope);
         } else if (migrationDecision.action === 'block_unknown_owner') {

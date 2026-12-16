@@ -1,5 +1,5 @@
 import type { TranslationKeys } from './en';
-const itBase: TranslationKeys = {
+const itBase = {
     // ── Comune ──
     app_name: 'Seeday',
     confirm: 'Conferma',
@@ -286,6 +286,23 @@ const itBase: TranslationKeys = {
     plant_tap_to_flip: 'Tocca per girare',
     plant_card_diary_button: 'Genera Diario',
     // ── Pagina Autenticazione ──
+    image_take_photo: "Scatta una foto",
+    image_choose_photo: "Scegli da Foto",
+    image_choose_file: "Scegli un file",
+    image_camera_denied: "L’accesso alla fotocamera è disattivato. Consenti a Seeday di usarla in Impostazioni oppure scegli un’immagine da Foto.",
+    image_pick_failed: "Impossibile aprire la fotocamera o leggere l’immagine. Riprova o scegli un’altra immagine.",
+    auth_forgot_password: "Password dimenticata?",
+    auth_recovery_back: "Torna al login",
+    auth_recovery_title: "Reimposta la password",
+    auth_recovery_hint: "Inserisci l’email usata per Seeday per richiedere un codice di verifica.",
+    auth_recovery_send: "Invia codice",
+    auth_recovery_sent: "Se {{email}} è registrato, controlla la posta. Inserisci il codice ricevuto e scegli una nuova password.",
+    auth_recovery_code: "Codice di verifica ricevuto via email",
+    auth_recovery_invalid: "Il codice non è valido o è scaduto. Controllalo o richiedine uno nuovo.",
+    auth_recovery_send_failed: "Impossibile inviare il codice. Riprova più tardi.",
+    auth_recovery_update_failed: "Non è stato possibile confermare la modifica. Prova ad accedere o richiedi un nuovo codice.",
+    auth_recovery_done: "Torna al login e accedi con la nuova password.",
+    membership_active_label: "Attivo",
     auth_welcome_back: 'Bentornato',
     auth_create_account: 'Crea Account',
     auth_login_subtitle: 'Accedi per sincronizzare i tuoi dati',
@@ -654,5 +671,5 @@ const itBase: TranslationKeys = {
 };
 
 import { itExtra } from './it.extra';
-const it = { ...itBase, ...itExtra };
+const it: TranslationKeys = { ...itBase, ...itExtra };
 export default it;

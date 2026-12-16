@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/MEMBERSHIP_SPEC.md
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { getSupabaseSession } from '../../../lib/supabase-utils';
 import { callSubscriptionAPI, isApiClientError } from '../../../api/client';
 import { formatUserFacingDiagnostic, logDiagnostic } from '../../../lib/diagnostics';
@@ -14,9 +15,6 @@ const IAP_PRODUCT_IDS: Record<PaymentPlanType, string> = {
   annual: import.meta.env.VITE_IAP_PRODUCT_ANNUAL || 'seeday.pro.annual',
 };
 
-const PURCHASE_BRIDGE_TIMEOUT_MS = 25_000;
-const RESTORE_BRIDGE_TIMEOUT_MS = 10_000;
-
 interface IapTransactionLike {
   transactionId: string;
   originalTransactionId?: string;
@@ -25,7 +23,7 @@ interface IapTransactionLike {
 
 interface IapBridge {
   purchaseProduct?: (params: { productId: string; appAccountToken: string }) => Promise<IapTransactionLike | null | undefined>;
-  restorePurchases?: (options: { appAccountToken: string; sync: boolean }) => Promise<
+  restorePurchases?: (options: { appAccountToken: string; sync: boolean; productIds: string[] }) => Promise<
     IapTransactionLike
     | { transactions?: IapTransactionLike[] }
     | null
@@ -238,22 +236,20 @@ function isSupportedProductId(productId: string | undefined): boolean {
   return MONTHLY_PRODUCT_ID_ALIASES.has(productId) || ANNUAL_PRODUCT_ID_ALIASES.has(productId);
 }
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
-      reject(new Error(`${label}_timeout`));
-    }, timeoutMs);
+const StoreKit = registerPlugin<{
+  productPrices(options: { productIds: string[] }): Promise<{ prices: Record<string, string> }>;
+  unfinishedPurchases(options: { appAccountToken: string }): Promise<{ transactions: IapTransactionLike[] }>;
+  finishPurchase(options: { appAccountToken: string; transactionId: string }): Promise<void>;
+  addListener(event: 'iapTransactionUpdated', callback: () => void): Promise<PluginListenerHandle>;
+}>('SeedayIAP');
 
-    promise
-      .then((value) => {
-        window.clearTimeout(timeout);
-        resolve(value);
-      })
-      .catch((error) => {
-        window.clearTimeout(timeout);
-        reject(error);
-      });
-  });
+export async function getNativePrices(): Promise<Partial<Record<PaymentPlanType, string>>> {
+  const { prices } = await StoreKit.productPrices({ productIds: Object.values(IAP_PRODUCT_IDS) });
+  return { monthly: prices[IAP_PRODUCT_IDS.monthly], annual: prices[IAP_PRODUCT_IDS.annual] };
+}
+
+export function listenForPendingPurchases(callback: () => void): Promise<PluginListenerHandle> {
+  return StoreKit.addListener('iapTransactionUpdated', callback);
 }
 
 async function runBridgePurchase(plan: PaymentPlanType, appAccountToken: string): Promise<IapTransactionLike | null> {
@@ -264,73 +260,22 @@ async function runBridgePurchase(plan: PaymentPlanType, appAccountToken: string)
   return normalizeTransaction(raw, productId);
 }
 
-async function runBridgeRestore(appAccountToken: string, sync = false): Promise<IapTransactionLike | null> {
+async function runBridgeRestore(appAccountToken: string): Promise<IapTransactionLike[]> {
   const bridge = getBridge();
-  if (!bridge?.restorePurchases) return null;
-  const restored = await bridge.restorePurchases({ appAccountToken, sync });
-  if (!restored) return null;
-  if ('transactionId' in restored) {
-    if (!isSupportedProductId(restored.productId)) return null;
-    return normalizeTransaction(restored, restored.productId || IAP_PRODUCT_IDS.monthly);
-  }
-  const transactions = Array.isArray(restored.transactions) ? restored.transactions : [];
-  const latest = [...transactions]
-    .reverse()
-    .find((item) => (
-      typeof item?.transactionId === 'string'
-      && item.transactionId.trim()
-      && isSupportedProductId(item.productId)
-    ));
-  return latest ? normalizeTransaction(latest, latest.productId || IAP_PRODUCT_IDS.monthly) : null;
-}
-
-async function runBridgePurchaseWithRecovery(plan: PaymentPlanType, appAccountToken: string): Promise<IapTransactionLike | null> {
-  const startedAt = Date.now();
-  logDiagnostic('info', 'iap.purchase.start', { plan });
-  try {
-    const purchased = await withTimeout(runBridgePurchase(plan, appAccountToken), PURCHASE_BRIDGE_TIMEOUT_MS, 'purchaseProduct');
-    if (purchased) {
-      logDiagnostic('info', 'iap.purchase.success', {
-        plan,
-        elapsedMs: Date.now() - startedAt,
-        productId: purchased.productId,
-        hasTransactionId: Boolean(purchased.transactionId),
-      });
-      return purchased;
-    }
-  } catch (error) {
-    logDiagnostic('warn', 'iap.purchase.failed_fallback_restore', {
-      plan,
-      elapsedMs: Date.now() - startedAt,
-      error,
-      userFacing: formatUserFacingDiagnostic('IAP purchaseProduct', error, {
-        path: 'purchaseProduct',
-        elapsedMs: Date.now() - startedAt,
-      }),
-    });
-  }
-
-  try {
-    const restored = await withTimeout(runBridgeRestore(appAccountToken), RESTORE_BRIDGE_TIMEOUT_MS, 'restorePurchases');
-    logDiagnostic(restored ? 'info' : 'warn', 'iap.purchase.restore_fallback.done', {
-      plan,
-      elapsedMs: Date.now() - startedAt,
-      hasTransaction: Boolean(restored),
-      productId: restored?.productId,
-    });
-    return restored;
-  } catch (error) {
-    logDiagnostic('error', 'iap.purchase.restore_fallback.failed', {
-      plan,
-      elapsedMs: Date.now() - startedAt,
-      error,
-      userFacing: formatUserFacingDiagnostic('IAP restorePurchases fallback', error, {
-        path: 'restorePurchases',
-        elapsedMs: Date.now() - startedAt,
-      }),
-    });
-    return null;
-  }
+  if (!bridge?.restorePurchases) return [];
+  const restored = await bridge.restorePurchases({
+    appAccountToken, sync: true,
+    productIds: [...MONTHLY_PRODUCT_ID_ALIASES, ...ANNUAL_PRODUCT_ID_ALIASES],
+  });
+  if (!restored) return [];
+  const transactions = 'transactionId' in restored ? [restored] : restored.transactions;
+  if (!Array.isArray(transactions)) return [];
+  return transactions.flatMap((item) => {
+    const productId = item?.productId;
+    if (!productId || !isSupportedProductId(productId)) return [];
+    const transaction = normalizeTransaction(item, productId);
+    return transaction ? [transaction] : [];
+  });
 }
 
 export function listPlans(): PaymentPlan[] {
@@ -357,90 +302,107 @@ export async function finalizePendingCheckout(): Promise<PaymentActionResult> {
   return { success: false, code: 'iap_client_not_ready', message: 'iap_client_not_ready' };
 }
 
-export async function purchase(plan: PaymentPlanType): Promise<PaymentActionResult> {
-  const startedAt = Date.now();
+const activePaymentAccounts = new Set<string>();
+
+async function grantPurchase(
+  userId: string,
+  transaction: IapTransactionLike,
+  action: 'activate' | 'restore',
+  onFinished?: () => void,
+): Promise<PaymentActionResult> {
+  const productId = transaction.productId;
+  if (!productId || !isSupportedProductId(productId)) return { success: false, code: 'subscription_failed' };
+  const response = await callSubscriptionAPI({
+    action,
+    source: 'iap',
+    planType: detectPlanTypeByProductId(productId, 'monthly'),
+    transactionId: transaction.transactionId,
+    originalTransactionId: transaction.originalTransactionId,
+    productId,
+  }, userId);
+  const delivered = response.success && response.plan === 'plus';
+  if (delivered) {
+    await StoreKit.finishPurchase({ appAccountToken: userId, transactionId: transaction.transactionId })
+      .then(() => onFinished?.())
+      .catch((error: unknown) => logDiagnostic('warn', 'iap.finish_pending', { error }));
+  }
+  return {
+    success: delivered,
+    plan: response.plan,
+    expiresAt: response.expiresAt,
+    code: delivered ? 'ok' : action === 'activate' ? 'activate_failed' : 'restore_failed',
+  };
+}
+
+async function withPaymentAccount(
+  operation: (userId: string) => Promise<PaymentActionResult>,
+): Promise<PaymentActionResult> {
+  const userId = (await getSupabaseSession())?.user.id;
+  if (!userId) return { success: false, code: 'auth_required' };
+  if (activePaymentAccounts.has(userId)) return { success: false, code: 'purchase_pending' };
+  activePaymentAccounts.add(userId);
   try {
-    const session = await getSupabaseSession();
-    if (!session) return { success: false, code: 'auth_required' };
-    const transaction = await runBridgePurchaseWithRecovery(plan, session.user.id);
-    if (!transaction) {
-      return { success: false, code: 'iap_client_not_ready', message: 'iap_client_not_ready' };
-    }
-
-    const resolvedPlanType = detectPlanTypeByProductId(transaction.productId, plan);
-    const resolvedProductId = transaction.productId || IAP_PRODUCT_IDS[resolvedPlanType];
-
-    logDiagnostic('info', 'iap.subscription.activate.start', {
-      plan,
-      resolvedPlanType,
-      productId: resolvedProductId,
-      hasTransactionId: Boolean(transaction.transactionId),
-    });
-    const response = await callSubscriptionAPI({
-      action: 'activate',
-      source: 'iap',
-      planType: resolvedPlanType,
-      transactionId: transaction.transactionId,
-      originalTransactionId: transaction.originalTransactionId,
-      productId: resolvedProductId,
-    });
-    logDiagnostic(response.success ? 'info' : 'warn', 'iap.subscription.activate.done', {
-      plan,
-      resolvedPlanType,
-      productId: resolvedProductId,
-      elapsedMs: Date.now() - startedAt,
-      success: response.success,
-      responsePlan: response.plan,
-      expiresAt: response.expiresAt,
-    });
-    return {
-      success: response.success,
-      plan: response.plan,
-      expiresAt: response.expiresAt,
-      code: response.success ? 'ok' : 'activate_failed',
-      message: response.success ? undefined : 'activate_failed',
-    };
+    const result = await operation(userId);
+    const currentUser = (await getSupabaseSession())?.user.id;
+    return currentUser === userId ? result : { success: false, code: 'auth_required' };
   } catch (error) {
-    logDiagnostic('error', 'iap.purchase.failed', {
-      plan,
-      elapsedMs: Date.now() - startedAt,
-      error,
-      userFacing: formatUserFacingDiagnostic('IAP 订阅购买/激活', error, {
-        path: 'purchase',
-        elapsedMs: Date.now() - startedAt,
-      }),
-    });
     return toActionResult(error);
+  } finally {
+    activePaymentAccounts.delete(userId);
   }
 }
 
-export async function restorePurchase(): Promise<PaymentActionResult> {
-  try {
-    const session = await getSupabaseSession();
-    if (!session) return { success: false, code: 'auth_required' };
-    const transaction = await withTimeout(runBridgeRestore(session.user.id, true), RESTORE_BRIDGE_TIMEOUT_MS, 'restorePurchases');
-    if (!transaction) {
-      return { success: false, code: 'iap_client_not_ready', message: 'iap_client_not_ready' };
-    }
+export function purchase(plan: PaymentPlanType): Promise<PaymentActionResult> {
+  return withPaymentAccount(async (userId) => {
+    const transaction = await runBridgePurchase(plan, userId);
+    if (!transaction) return { success: false, code: 'iap_client_not_ready' };
+    return grantPurchase(userId, transaction, 'activate');
+  });
+}
 
-    const productId = transaction.productId || IAP_PRODUCT_IDS.monthly;
-    const planType = detectPlanTypeByProductId(productId, 'monthly');
-    const response = await callSubscriptionAPI({
-      action: 'restore',
-      source: 'iap',
-      planType,
-      transactionId: transaction.transactionId,
-      originalTransactionId: transaction.originalTransactionId,
-      productId,
-    });
-    return {
-      success: response.success,
-      plan: response.plan,
-      expiresAt: response.expiresAt,
-      code: response.success ? 'ok' : 'restore_failed',
-      message: response.success ? undefined : 'restore_failed',
-    };
-  } catch (error) {
-    return toActionResult(error);
-  }
+export function restorePurchase(): Promise<PaymentActionResult> {
+  return withPaymentAccount(async (userId) => {
+    const candidates = await runBridgeRestore(userId);
+    for (const transaction of candidates) {
+      try {
+        return await grantPurchase(userId, transaction, 'restore');
+      } catch (error) {
+        if (!isApiClientError(error) || error.code !== 'iap_account_mismatch') throw error;
+      }
+    }
+    return { success: false, code: 'restore_failed' };
+  });
+}
+
+// StoreKit may briefly repeat a finished transaction. Only retain the last
+// native batch, and retry finish without granting the same entitlement twice.
+let finishedBatch = new Set<string>();
+
+export function recoverPendingPurchase(): Promise<PaymentActionResult> {
+  return withPaymentAccount(async (userId) => {
+    const { transactions } = await StoreKit.unfinishedPurchases({ appAccountToken: userId });
+    const finished = new Set<string>();
+    const seen = new Set<string>();
+    let result: PaymentActionResult = { success: false };
+    for (const transaction of transactions) {
+      const { transactionId, productId } = transaction;
+      if (!transactionId || !isSupportedProductId(productId) || seen.has(transactionId)) continue;
+      seen.add(transactionId);
+      if ((await getSupabaseSession())?.user.id !== userId) return { success: false, code: 'auth_required' };
+      const key = userId + ':' + transactionId;
+      try {
+        if (finishedBatch.has(key)) {
+          await StoreKit.finishPurchase({ appAccountToken: userId, transactionId });
+          finished.add(key);
+          continue;
+        }
+        const next = await grantPurchase(userId, transaction, 'activate', () => finished.add(key));
+        if (!result.success || next.success) result = next;
+      } catch (error) {
+        if (!result.success) result = toActionResult(error);
+      }
+    }
+    finishedBatch = finished;
+    return result;
+  });
 }

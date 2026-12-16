@@ -76,7 +76,6 @@ export function emitLiveInputClassificationTelemetry(
 
   void callLiveInputTelemetryIngestAPI({
     eventType: 'classification',
-    rawInput: trimmed,
     inputLength: trimmed.length,
     kind: classification.kind,
     internalKind: classification.internalKind,
@@ -84,7 +83,6 @@ export function emitLiveInputClassificationTelemetry(
     reasons: collectClassificationReasons(classification),
     relatedActivityId: classification.relatedActivityId,
     containsMoodSignal: classification.containsMoodSignal,
-    extractedMood: classification.extractedMood,
     messageId: messageId ?? undefined,
     lang: inferTelemetryLang(trimmed),
     sessionId: getTelemetrySessionId(),
@@ -110,7 +108,6 @@ export function emitLiveInputCorrectionTelemetry(params: {
   const trimmed = params.rawInput?.trim() ?? '';
   void callLiveInputTelemetryIngestAPI({
     eventType: 'correction',
-    rawInput: trimmed || undefined,
     inputLength: trimmed.length,
     fromKind: params.fromKind,
     toKind: params.toKind,
@@ -155,7 +152,6 @@ export function emitMembershipClassificationTelemetry(params: {
 
   void callLiveInputTelemetryIngestAPI({
     eventType: 'classification',
-    rawInput: trimmed,
     inputLength: trimmed.length,
     kind,
     internalKind: 'new_activity',

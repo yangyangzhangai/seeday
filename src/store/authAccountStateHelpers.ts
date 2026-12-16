@@ -323,7 +323,11 @@ export function getPendingAccountStateWrite(userId: string): UserAccountState | 
   }
 }
 
-export function clearPendingAccountStateWrite(userId: string): void {
+export function clearPendingAccountStateWrite(userId: string, expected: UserAccountState): void {
+  const pending = getPendingAccountStateWrite(userId);
+  if (!pending || pending.updatedAt !== expected.updatedAt
+    || pending.aiConsentStatus !== expected.aiConsentStatus
+    || pending.aiConsentUpdatedAt !== expected.aiConsentUpdatedAt) return;
   try {
     window.localStorage.removeItem(PENDING_ACCOUNT_STATE_PREFIX + userId);
   } catch {

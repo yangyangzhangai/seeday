@@ -1,5 +1,11 @@
 # Profile Module
 
+2026-12-16 · Avatar and profile updates check their originating login. Opt-out clears pending and delivered local reminders and invalidates the opaque token used for notification actions. Recovery handles each supported StoreKit transaction in a pending batch. Expired plan metadata alone cannot grant Plus.
+
+2026-12-16. Both Free and Pro accounts see the membership feature grid. Pro shows all benefits as active and hides the upgrade action. AI consent is offered automatically only after loading the current account, for an unknown decision or an outdated grant. A decline or withdrawal stays off until the user opts in from the AI data settings. Both avatar controls use the shared iOS image picker.
+
+2026-12-04: Profile routes paid upgrades through the disclosed paywall. On iOS the paywall fetches localized StoreKit product prices, exposes the existing Restore Purchase action and opens the existing terms and privacy sheets. The signed build and StoreKit Sandbox are required for final integration verification.
+
 ## Entry
 
 - Page entry: `src/features/profile/ProfilePage.tsx`

@@ -1,4 +1,6 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
+import { captureStorageGuard } from '../../../store/storageScope';
+import { useImagePicker } from '../../../hooks/useImagePicker';
 import React, { useRef, useState, useEffect, useImperativeHandle } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
@@ -14,6 +16,7 @@ interface AdditionalImageUploadTarget {
 
 interface PendingImageUpload extends AdditionalImageUploadTarget {
   file: File;
+  stillCurrent: () => boolean;
 }
 
 export interface ImageUploaderProps {
@@ -41,7 +44,6 @@ export const ImageUploader = React.forwardRef<ImageUploaderHandle, ImageUploader
 }, ref) => {
   const { t } = useTranslation();
   const { upload, remove, uploading } = useImageUpload();
-  const inputRef  = useRef<HTMLInputElement>(null);
   const imageRef  = useRef<HTMLDivElement>(null);
   const [error, setError]             = useState(false);
   const [pendingUploads, setPendingUploads] = useState<PendingImageUpload[]>([]);
@@ -72,13 +74,32 @@ export const ImageUploader = React.forwardRef<ImageUploaderHandle, ImageUploader
   }, [imageTapped]);
 
 
+  const queueFiles = (files: File[]) => {
+    if (files.length === 0) return;
+    const targets: AdditionalImageUploadTarget[] = [
+      { slot, onUploaded },
+      ...(additionalUploadTarget ? [additionalUploadTarget] : []),
+    ];
+    setPendingUploads(files.slice(0, targets.length).map((file, index) => ({
+      file,
+      stillCurrent: captureStorageGuard(),
+      ...targets[index],
+    })));
+  };
+
+  const { input: inputRef, open } = useImagePicker(queueFiles, additionalUploadTarget ? 2 : 1);
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    queueFiles(Array.from(e.target.files ?? []));
+    e.target.value = '';
+  };
+
   const openFilePicker = () => {
     if (readonly || imageUrl || uploading || pendingUploads.length > 0) return;
-    inputRef.current?.click();
+    void open();
   };
 
   useImperativeHandle(ref, () => ({ openFilePicker }), [
-    readonly, imageUrl, uploading, pendingUploads.length,
+    readonly, imageUrl, uploading, pendingUploads.length, open,
   ]);
 
   useEffect(() => {
@@ -92,28 +113,15 @@ export const ImageUploader = React.forwardRef<ImageUploaderHandle, ImageUploader
     setProcessingCrop(true);
     setError(false);
     try {
+      if (!currentUpload.stillCurrent()) return;
       const url = await upload(blob, messageId, currentUpload.slot);
-      currentUpload.onUploaded(url);
+      if (url && currentUpload.stillCurrent()) currentUpload.onUploaded(url);
     } catch {
       setError(true);
     } finally {
       setPendingUploads(current => current.slice(1));
       setProcessingCrop(false);
     }
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
-    if (files.length === 0) return;
-    const targets: AdditionalImageUploadTarget[] = [
-      { slot, onUploaded },
-      ...(additionalUploadTarget ? [additionalUploadTarget] : []),
-    ];
-    setPendingUploads(files.slice(0, targets.length).map((file, index) => ({
-      file,
-      ...targets[index],
-    })));
   };
 
   const handleCropCancel = () => {

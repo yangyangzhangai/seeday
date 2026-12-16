@@ -1,3 +1,4 @@
+import { captureStorageGuard } from './storageScope';
 import { v4 as uuidv4 } from 'uuid';
 import { eachDayOfInterval, format, isSameDay } from 'date-fns';
 import { zhCN } from 'date-fns/locale/zh-CN';
@@ -163,6 +164,7 @@ function buildExtractProfileMessages(messages: Message[]): ExtractProfileRequest
 }
 
 export async function triggerWeeklyProfileExtraction(messages: Message[]): Promise<void> {
+  const stillCurrent = captureStorageGuard();
   const authState = useAuthStore.getState();
   if (!authState.isPlus || !authState.longTermProfileEnabled || !authState.user) {
     return;
@@ -176,6 +178,9 @@ export async function triggerWeeklyProfileExtraction(messages: Message[]): Promi
   try {
     const lang = (i18n.language?.split('-')[0] || 'en') as 'zh' | 'en' | 'it';
     const result = await callExtractProfileAPI({ recentMessages, lang });
+    const latest = useAuthStore.getState();
+    if (!stillCurrent(authState.user.id) || latest.user?.id !== authState.user.id || !latest.isPlus
+      || !latest.longTermProfileEnabled || latest.accountState?.aiConsentUpdatedAt !== authState.accountState?.aiConsentUpdatedAt) return;
     if (!result.success || !result.profile) {
       return;
     }
@@ -208,16 +213,19 @@ export function mergeReportIntoList(reports: Report[], type: ReportType, date: n
 }
 
 export async function syncReportToSupabase(report: Report): Promise<void> {
+  const stillCurrent = captureStorageGuard();
+  let missingSession = false;
   const success = await withDbRetry('ReportStore', async () => {
     const session = await getSupabaseSession();
-    if (!session) return;
+    if (!stillCurrent(session?.user.id)) return;
+    if (!session) { missingSession = true; return; }
     const { error } = await supabase
       .from('reports')
       .upsert([toDbReport(report, session.user.id)], { onConflict: 'id' });
     if (error) throw new Error(error.message);
   });
 
-  if (!success) {
+  if (stillCurrent() && (!success || missingSession)) {
     useOutboxStore.getState().enqueue({
       kind: 'report.upsert',
       payload: { report },

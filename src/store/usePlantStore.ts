@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> docs/Seeday_植物生长_技术实现文档_v1.7.docx
+import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { supabase } from '../api/supabase';
@@ -243,7 +244,9 @@ export const usePlantStore = create<PlantState>()(
       lastAutoBackfillAttemptDate: null,
 
       loadTodayData: async () => {
+        const stillCurrent = captureStorageGuard();
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) return;
         if (!session) {
           set({
             todayPlant: null,
@@ -280,6 +283,7 @@ export const usePlantStore = create<PlantState>()(
 
         const localDirectionOrder = get().directionOrder;
         let cloudDirectionOrder: PlantCategoryKey[] | null = null;
+        if (!stillCurrent()) return;
         if (directionRes.data?.length === 5) {
           const next = [...DEFAULT_DIRECTION_ORDER];
           directionRes.data.forEach((item) => {
@@ -316,6 +320,7 @@ export const usePlantStore = create<PlantState>()(
           .eq('date', previousDate)
           .maybeSingle();
 
+        if (!stillCurrent()) return;
         if (previousPlantError || previousPlant) {
           return;
         }
@@ -331,11 +336,13 @@ export const usePlantStore = create<PlantState>()(
             timezone,
             lang: resolvePlantLang(),
           });
+          if (!stillCurrent()) return;
           void reportTelemetryEvent('plant_generate_succeeded', {
             date: previousDate,
             source: 'auto_backfill',
           });
         } catch (error) {
+          if (!stillCurrent()) return;
           void reportTelemetryEvent('plant_generate_failed', {
             date: previousDate,
             source: 'auto_backfill',
@@ -409,7 +416,9 @@ export const usePlantStore = create<PlantState>()(
       },
 
       generatePlant: async () => {
+        const stillCurrent = captureStorageGuard();
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) throw new Error('Session changed');
         if (!session) {
           throw new Error('No active session');
         }
@@ -426,6 +435,7 @@ export const usePlantStore = create<PlantState>()(
             ...payload,
             lang: resolvePlantLang(),
           });
+          if (!stillCurrent()) throw new Error('Session changed');
           if (response.status === 'generated' || response.status === 'already_generated') {
             set({ todayPlant: response.plant, selectedRootId: null });
             if (response.plant) {
@@ -439,6 +449,7 @@ export const usePlantStore = create<PlantState>()(
           });
           return response;
         } catch (error) {
+          if (!stillCurrent()) throw error;
           void reportTelemetryEvent('plant_generate_failed', {
             date: payload.date,
             source: 'manual',
@@ -446,11 +457,12 @@ export const usePlantStore = create<PlantState>()(
           });
           throw error;
         } finally {
-          set({ isGenerating: false });
+          if (stillCurrent()) set({ isGenerating: false });
         }
       },
 
       ensureTodayRootSnapshot: async () => {
+        const stillCurrent = captureStorageGuard();
         const currentPlant = get().todayPlant;
         if (!currentPlant || currentPlant.rootSnapshot) return;
         const payload = getTodayDateAndRange();
@@ -462,6 +474,7 @@ export const usePlantStore = create<PlantState>()(
           action: 'snapshot_existing',
           lang: resolvePlantLang(),
         }).then((response) => {
+          if (!stillCurrent()) return;
           if (response.plant?.rootSnapshot) {
             set({ todayPlant: response.plant });
             get().cachePlantRecord(response.plant);
@@ -492,7 +505,9 @@ export const usePlantStore = create<PlantState>()(
       },
 
       loadPlantHistory: async (startDate, endDate, force = false) => {
+        const stillCurrent = captureStorageGuard();
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) return [];
         if (!session) return [];
         const userId = session.user.id;
         const rangeKey = getHistoryRangeKey(startDate, endDate);
@@ -508,6 +523,7 @@ export const usePlantStore = create<PlantState>()(
 
         const request = callPlantHistoryAPI(startDate, endDate)
           .then((response) => {
+            if (!stillCurrent()) return [];
             if (!response.success) return [];
             const current = get();
             const stillSameUser = current.historyUserId === userId;
@@ -538,14 +554,17 @@ export const usePlantStore = create<PlantState>()(
       setSelectedRootId: (id) => set({ selectedRootId: id }),
 
       setDirectionOrder: async (order) => {
+        const stillCurrent = captureStorageGuard();
         const nextOrder = normalizeDirectionOrder(order);
         set({ directionOrder: nextOrder });
         get().refreshTodaySegments();
         try {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           await syncDirectionOrderToCloud(session.user.id, nextOrder);
         } catch (error) {
+          if (!stillCurrent()) return;
           useOutboxStore.getState().enqueue({
             kind: 'plant.directionOrder',
             payload: { order: nextOrder },

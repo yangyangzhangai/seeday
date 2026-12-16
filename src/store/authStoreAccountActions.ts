@@ -1,6 +1,6 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/store/README.md
+import { captureStorageGuard } from './storageScope';
 import i18n from '../i18n';
-import { callDeleteAccountAPI } from '../api/client';
 import { supabase } from '../api/supabase';
 import { isDataUrl, uploadAvatarToStorage } from '../lib/avatarStorage';
 import { formatUserFacingDiagnostic, logDiagnostic } from '../lib/diagnostics';
@@ -9,10 +9,12 @@ import {
   isNativeAppleSignInAvailable,
 } from '../services/native/appleSignInService';
 import type { UserAccountState } from '../types/userAccountState';
+import { deleteConfirmedAccount } from './authAccountDeletion';
 import { buildAiConsentState } from './authAiConsentHelpers';
-import { upsertCloudUserAccountState } from './authAccountStateCloudStore';
+import { consentFields, upsertCloudUserAccountState, withoutConsent } from './authAccountStateCloudStore';
 import {
   clearPendingAccountStateWrite,
+  getPendingAccountStateWrite,
   mergeAccountState,
   savePendingAccountStateWrite,
 } from './authAccountStateHelpers';
@@ -42,7 +44,7 @@ import {
   syncAnnotationStateWithPreferences,
 } from './authStoreRuntimeHelpers';
 import type { AuthState } from './authStoreTypes';
-import { resolveStorageScopeForUser } from './storageScope';
+import { captureAccountScope, isAccountScopeCurrent, resolveStorageScopeForUser } from './storageScope';
 
 type AuthSet = (patch: Partial<AuthState>) => void;
 type AuthGet = () => AuthState;
@@ -181,33 +183,7 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
       return { error };
     },
 
-    deleteAccount: async () => {
-      const currentUser = get().user;
-      if (!currentUser) return { error: new Error('Not signed in') };
-      try {
-        const providers = currentUser.app_metadata?.providers;
-        const hasAppleIdentity = currentUser.identities?.some(
-          (identity: { provider?: string }) => identity?.provider === 'apple',
-        ) || (Array.isArray(providers) && providers.includes('apple'));
-        let authorizationCode: string | undefined;
-        if (hasAppleIdentity) {
-          if (!isNativeAppleSignInAvailable()) {
-            throw new Error('Apple account deletion requires native reauthorization');
-          }
-          const redirectTo = resolveOAuthRedirectUrl();
-          if (!redirectTo || /placeholder\.seeday\.app/i.test(redirectTo)) {
-            throw new Error('Invalid Apple OAuth redirect URI');
-          }
-          authorizationCode = (await authorizeWithNativeApple(redirectTo)).authorizationCode;
-        }
-        await callDeleteAccountAPI({ authorizationCode });
-        await get().signOut();
-        return { error: null };
-      } catch (error) {
-        logDiagnostic('error', 'auth.account_delete.failed', { error });
-        return { error };
-      }
-    },
+    deleteAccount: (origin) => deleteConfirmedAccount(origin, () => get().user),
 
     signUp: async (email, password, nickname, avatarDataUrl) => {
       const { data, error } = await runAuthAction('signUp', () => supabase.auth.signUp({
@@ -252,8 +228,10 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
     signOut: async () => {
       const previousUserId = get().user?.id || null;
       setScopeForAuthUser(null, 'signOut:action');
-      clearLocalDomainStores(resolveStorageScopeForUser(previousUserId));
+      clearLocalDomainStores(resolveStorageScopeForUser(previousUserId), true);
+      const current = captureStorageGuard();
       await rehydrateAllDomainPersistStores();
+      if (!current()) return;
       markLocalDataOwnerAnonymous();
       set({
         user: null,
@@ -294,12 +272,19 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
         },
       });
 
+      const current = captureStorageGuard();
+      const isCurrent = () => current(currentUser.id) && get().user?.id === currentUser.id;
       try {
         const cloudAvatarUrl = isDataUrl(avatarDataUrl)
           ? await uploadAvatarToStorage(currentUser.id, avatarDataUrl)
           : avatarDataUrl;
+        if (!isCurrent()) return { error: null };
         await upsertCloudUserProfile(currentUser.id, { avatarUrl: cloudAvatarUrl });
-        const { user: metadataUser, error: metadataError } = await patchUserMetadata({ avatar_url: cloudAvatarUrl });
+        if (!isCurrent()) return { error: null };
+        const { user: metadataUser, error: metadataError } = await patchUserMetadata(
+          { avatar_url: cloudAvatarUrl }, { userId: currentUser.id, isCurrent },
+        );
+        if (!isCurrent()) return { error: null };
         if (metadataError && import.meta.env.DEV) {
           console.warn('[auth] updateAvatar metadata sync failed (cloud saved):', metadataError);
         }
@@ -342,8 +327,11 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
         },
       });
 
-      void patchUserMetadata({ display_name: displayName })
+      const current = captureStorageGuard();
+      const isCurrent = () => current(currentUser.id) && get().user?.id === currentUser.id;
+      void patchUserMetadata({ display_name: displayName }, { userId: currentUser.id, isCurrent })
         .then(({ user, error }) => {
+          if (!isCurrent()) return;
           if (!error && user) {
             set({ user: applyCloudAvatarToUser(user, get().user?.user_metadata?.avatar_url ?? null) });
             return;
@@ -395,8 +383,11 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
         },
       });
 
-      void patchUserMetadata(patch)
+      const current = captureStorageGuard();
+      const isCurrent = () => current(currentUser.id) && get().user?.id === currentUser.id;
+      void patchUserMetadata(patch, { userId: currentUser.id, isCurrent })
         .then(({ user, error }) => {
+          if (!isCurrent()) return;
           if (!error && user) {
             set({ user: applyCloudAvatarToUser(user, get().user?.user_metadata?.avatar_url ?? null) });
             return;
@@ -462,7 +453,9 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
         createdAt: nextProfile.createdAt || new Date().toISOString(),
       };
       const userId = currentUser.id;
+      const current = captureStorageGuard();
       upsertCloudUserProfile(userId, { profile: profileToSave }).then(() => {
+        if (!current(userId) || get().user?.id !== userId || get().userProfileV2 !== nextProfile) return;
         set({ userProfileV2: profileToSave });
         clearPendingProfileWrite(userId);
       }).catch((error) => {
@@ -494,10 +487,10 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
         createdAt: nextState.createdAt || new Date().toISOString(),
       };
 
-      upsertCloudUserAccountState(currentUser.id, stateToSave)
+      const denied = nextState.aiConsentStatus === 'declined' || nextState.aiConsentStatus === 'withdrawn';
+      upsertCloudUserAccountState(currentUser.id, denied ? stateToSave : withoutConsent(stateToSave))
         .then(() => {
-          set({ accountState: stateToSave });
-          clearPendingAccountStateWrite(currentUser.id);
+          clearPendingAccountStateWrite(currentUser.id, nextState);
         })
         .catch((error) => {
           logDiagnostic('error', 'auth.account_state_cloud.update.failed', {
@@ -513,29 +506,28 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
       const currentUser = get().user;
       if (!currentUser) return { error: new Error('Not signed in') };
 
-      const previousState = get().accountState;
-      const nextState = buildAiConsentState(previousState, status);
-
+      const origin = captureAccountScope(currentUser.id);
+      const previous = get().accountState;
+      const next = buildAiConsentState(previous, status);
+      const pending = getPendingAccountStateWrite(currentUser.id);
       if (status !== 'granted') {
-        set({ accountState: nextState });
-        savePendingAccountStateWrite(currentUser.id, nextState);
+        set({ accountState: next });
+        savePendingAccountStateWrite(currentUser.id, next);
       }
 
       try {
-        await upsertCloudUserAccountState(currentUser.id, nextState);
-        set({ accountState: nextState });
-        clearPendingAccountStateWrite(currentUser.id);
+        const patch = pending ? next : consentFields(next);
+        await upsertCloudUserAccountState(currentUser.id, patch);
+        if (!isAccountScopeCurrent(origin, get().user?.id)) return { error: new Error('account_changed') };
+        const current = get().accountState;
+        const expected = status === 'granted' ? previous : next;
+        if (current?.aiConsentUpdatedAt !== expected?.aiConsentUpdatedAt) return { error: new Error('decision_changed') };
+        set({ accountState: mergeAccountState(current, consentFields(next)), consentLoadedFor: currentUser.id });
+        const saved = status === 'granted' ? pending : next;
+        if (saved) clearPendingAccountStateWrite(currentUser.id, saved);
         return { error: null };
       } catch (error) {
-        if (status === 'granted') {
-          set({ accountState: previousState });
-        }
-        logDiagnostic('error', 'auth.ai_consent.update.failed', {
-          userId: currentUser.id,
-          status,
-          consentVersion: nextState.aiConsentVersion,
-          error,
-        });
+        logDiagnostic('error', 'auth.ai_consent.update.failed', { status, error });
         return { error };
       }
     },
@@ -549,8 +541,10 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
     },
 
     updateLanguagePreference: async (language: string) => {
+      const current = captureStorageGuard();
       const normalized = normalizeUiLanguage(language);
       await i18n.changeLanguage(normalized);
+      if (!current()) return { error: null };
       persistLanguageToLocalStorage(normalized);
       const currentUser = get().user;
       if (!currentUser) {
@@ -565,8 +559,10 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
           },
         },
       });
-      void patchUserMetadata({ i18nextLng: normalized })
+      const isCurrent = () => current(currentUser.id) && get().user?.id === currentUser.id;
+      void patchUserMetadata({ i18nextLng: normalized }, { userId: currentUser.id, isCurrent })
         .then(({ user, error }) => {
+          if (!isCurrent()) return;
           if (!error && user) {
             set({ user: applyCloudAvatarToUser(user, get().user?.user_metadata?.avatar_url ?? null) });
             return;
@@ -586,8 +582,9 @@ export function createAuthAccountActions(set: AuthSet, get: AuthGet): Pick<AuthS
     refreshActivityStreak: async () => {
       const userId = get().user?.id;
       if (!userId) return;
+      const current = captureStorageGuard();
       const streak = await fetchActivityStreak(userId, true);
-      set({ activityStreak: streak });
+      if (current(userId)) set({ activityStreak: streak });
     },
   };
 }

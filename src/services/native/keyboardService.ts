@@ -1,5 +1,12 @@
-import { Capacitor } from '@capacitor/core';
-import { Keyboard } from '@capacitor/keyboard';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+
+const Keyboard = registerPlugin<{
+  addListener(
+    event: 'keyboardHeightChanged',
+    listener: (event: { height: number }) => void,
+  ): Promise<PluginListenerHandle>;
+  hide(): Promise<void>;
+}>('SeedayKeyboard');
 
 const KEYBOARD_CLASS = 'keyboard-open';
 const KEYBOARD_HEIGHT_VAR = '--keyboard-height';
@@ -46,20 +53,11 @@ export async function setupKeyboardViewportFix(): Promise<void> {
   root.classList.remove(KEYBOARD_CLASS);
   setKeyboardHeight(0);
 
-  await Keyboard.setScroll({ isDisabled: true }).catch(() => {});
-
-  void Keyboard.addListener('keyboardWillShow', (info) => {
-    root.classList.add(KEYBOARD_CLASS);
-    setKeyboardHeight(info.keyboardHeight);
-    scrollFocusedInputAboveKeyboard(info.keyboardHeight);
-  });
-
-  void Keyboard.addListener('keyboardWillHide', () => {
-    root.classList.remove(KEYBOARD_CLASS);
-    setKeyboardHeight(0);
-    window.setTimeout(() => {
-      window.scrollTo(0, 0);
-    }, 16);
+  await Keyboard.addListener('keyboardHeightChanged', ({ height }) => {
+    root.classList.toggle(KEYBOARD_CLASS, height > 0);
+    setKeyboardHeight(height);
+    if (height > 0) scrollFocusedInputAboveKeyboard(height);
+    else window.setTimeout(() => window.scrollTo(0, 0), 16);
   });
 }
 

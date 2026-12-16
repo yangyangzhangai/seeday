@@ -1,5 +1,9 @@
 # Seeday 会员制度现行规格（As-Is）
 
+2026-12-10: Restore checks StoreKit candidates in native order. An explicit account ownership conflict advances to the next candidate. Purchase and restore report success and acknowledge the transaction only when the service confirms Plus delivery.
+
+2026-12-04: The iOS paywall shows StoreKit-localized prices and offers user-initiated restore. It does not claim a free or discounted StoreKit offer without evidence from the storefront. After backend delivery, native acknowledgements are idempotent. StoreKit updates and app foregrounding can retry existing unfinished transactions without starting a new purchase. Historical transactions can only be restored through a previously verified ownership row.
+
 2026-12-03: StoreKit purchases attach the authenticated Supabase UUID. Verified original transactions are bound once per Apple environment. Restores require the same account. Old tokenless sandbox transactions require fresh test purchases.
 
 > DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/profile/README.md

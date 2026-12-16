@@ -9,7 +9,10 @@ let metadataWriteChain: Promise<void> = Promise.resolve();
 let cachedUserId: string | null = null;
 let cachedMetadata: Record<string, unknown> | null = null;
 
-export async function patchUserMetadata(patch: MetaPatch): Promise<{ user: any | null; error: any }> {
+export async function patchUserMetadata(
+  patch: MetaPatch,
+  scope?: { userId: string; isCurrent: () => boolean },
+): Promise<{ user: any | null; error: any }> {
   let result: { user: any | null; error: any } = { user: null, error: null };
 
   metadataWriteChain = metadataWriteChain.then(async () => {
@@ -19,6 +22,10 @@ export async function patchUserMetadata(patch: MetaPatch): Promise<{ user: any |
     });
     const latestSession = await getSupabaseSession();
     const sessionUserId = latestSession?.user?.id ?? null;
+    if (scope && (!scope.isCurrent() || sessionUserId !== scope.userId)) {
+      result = { user: null, error: new Error('metadata_account_mismatch') };
+      return;
+    }
     const sessionMeta = (latestSession?.user?.user_metadata || {}) as Record<string, unknown>;
     if (!sessionUserId) {
       cachedUserId = null;

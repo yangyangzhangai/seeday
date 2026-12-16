@@ -18,6 +18,7 @@ function makeAppleUser(subject = APPLE_SUBJECT): User {
     aud: 'authenticated',
     created_at: '2026-07-30T00:00:00.000Z',
     identities: [{
+      identity_id: subject,
       id: subject,
       user_id: 'supabase-user-id',
       identity_data: { sub: subject },

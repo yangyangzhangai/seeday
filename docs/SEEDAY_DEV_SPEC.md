@@ -1,5 +1,7 @@
 # Seeday AI 辅助开发规范 v1.2
 
+2026-12-04: iOS auth session and PKCE storage use device-only Keychain. Existing Preferences or WebView session items migrate after successful secure storage. Other Preferences and Zustand state retain their established storage adapters. The iOS keyboard bridge uses UIKit notifications rather than the external Keyboard plugin. Verify keyboard behavior and upgrade migration on physical devices.
+
 > 本规范是 AI 每次开发前必读的上下文文件。所有代码生成必须符合以下约束。
 
 ---

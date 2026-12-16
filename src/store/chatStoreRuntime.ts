@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/store/README.md
+import { isMessagePendingDeletion } from './useOutboxStore';
 import { isLegacyChatActivityType } from '../lib/activityType';
 import { finalizeCrossDayOngoingMessages } from './chatDayBoundary';
 import { getLocalDateString } from './chatHelpers';
@@ -12,7 +13,8 @@ type ChatSetter = (
   partial: Partial<ChatState> | ((state: ChatState) => Partial<ChatState>)
 ) => void;
 
-export const filterLegacyChatRows = <T extends { activity_type?: string | null }>(rows: T[]): T[] => rows.filter((row) => !isLegacyChatActivityType(row.activity_type));
+export const filterLegacyChatRows = <T extends { id?: string; activity_type?: string | null }>(rows: T[]): T[] =>
+  rows.filter(row => !isLegacyChatActivityType(row.activity_type) && (!row.id || !isMessagePendingDeletion(row.id)));
 
 export function clearPendingManualEndTimer(id: string): void {
   const timerId = pendingManualEndTimers.get(id);

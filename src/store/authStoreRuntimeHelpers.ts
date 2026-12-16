@@ -1,26 +1,27 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/store/README.md
+import { cancelAllNotifications } from '../services/notifications/localNotificationService';
 import { Capacitor } from '@capacitor/core';
-import type { ReminderType } from '../services/reminder/reminderTypes';
+import { getNativeAuthRedirectUrl } from '../lib/mobileAuthBridge';
 import { useAnnotationStore } from './useAnnotationStore';
 import { canAutoMigrateLegacyV1Persist } from './authLocalMigrationPolicy';
 import { readLocalDataOwner } from './authLocalOwnerHelpers';
 import { patchUserMetadata } from './authMetadataQueue';
 import { ensureTodayLoginDayInCloud, normalizeLoginDays } from './authProfileCloudStore';
-import { DEFAULT_PREFERENCES } from './authPreferenceHelpers';
+
 import type { AnnotationDropRate, MembershipPlan, MembershipState, UserPreferences } from './authStoreTypes';
-import { useChatStore } from './useChatStore';
-import { rehydrateAllDomainPersistStores } from './domainPersistHydration';
+import { cancelChatTasks, useChatStore } from './useChatStore';
+import { rehydrateAllDomainPersistStores, resetDomainMemory } from './domainPersistHydration';
 import { useFocusStore } from './useFocusStore';
 import { useGrowthStore } from './useGrowthStore';
 import { useMoodStore } from './useMoodStore';
 import { useOutboxStore } from './useOutboxStore';
 import { clearPersistedKeys } from './persistMigrationHelpers';
 import { ALL_DOMAIN_PERSIST_KEYS } from './persistKeys';
-import { useReminderStore } from './useReminderStore';
 import { useReportStore } from './useReportStore';
 import { migrateLegacyV1PersistToScope } from './scopedPersistMigration';
 import {
-  clearScopedDomainPersistKeys,
+  purgeAccountStorage,
+  captureStorageGuard,
   isMultiAccountIsolationV2Enabled,
   logStorageScopeEvent,
   readActiveStorageScope,
@@ -40,7 +41,7 @@ const ANNOTATION_DAILY_LIMIT_BY_DROP_RATE: Record<AnnotationDropRate, number> = 
 };
 const MEMBERSHIP_TEMPORARY_UNLOCK_ENABLED = false;
 const PLUS_ANNOTATION_DAILY_LIMIT = 9999;
-const IOS_OAUTH_REDIRECT_URL = (import.meta.env.VITE_IOS_OAUTH_REDIRECT_URL || 'com.seeday.app://auth/callback').trim();
+
 const PLUS_PLAN_ALIASES = new Set(['plus', 'pro', 'premium', 'vip', 'member', 'paid', 'true', '1', 'yes']);
 const FREE_PLAN_ALIASES = new Set(['free', 'basic', 'trial', 'none', 'false', '0', 'no']);
 const DOMAIN_REFRESH_CONCURRENCY = 2;
@@ -83,77 +84,14 @@ export function syncAnnotationStateWithPreferences(preferences: UserPreferences,
   }));
 }
 
-export function clearLocalDomainStores(scope?: StorageScope): void {
-  useChatStore.setState({
-    messages: [],
-    hasInitialized: false,
-    lastFetchedAt: null,
-    currentDateStr: null,
-    activeViewDateStr: null,
-    dateCache: {},
-    yesterdaySummary: null,
-  });
-  useTodoStore.setState({
-    todos: [],
-    isLoading: false,
-    hasHydrated: false,
-    lastFetchedAt: null,
-    lastSyncError: null,
-  });
-  useReportStore.setState({ reports: [], computedHistory: [], lastFetchedAt: null });
-  useAnnotationStore.setState((state) => ({
-    annotations: [],
-    currentAnnotation: null,
-    lastSuggestionTime: 0,
-    lastFetchedAt: null,
-    todayStats: {
-      date: toLocalDateStr(Date.now()),
-      speakCount: 0,
-      lastSpeakTime: 0,
-      events: [],
-    },
-    config: {
-      ...state.config,
-      ...getAnnotationConfigFromPreferences(DEFAULT_PREFERENCES, DEFAULT_MEMBERSHIP_STATE.isPlus),
-    },
-  }));
-  useMoodStore.getState().clear();
-  useGrowthStore.setState({
-    bottles: [],
-    dailyGoal: '',
-    goalDate: '',
-    dailyGoalEvaluatedDate: '',
-    popupDisabled: false,
-    isLoading: false,
-    hasHydrated: false,
-    lastFetchedAt: null,
-    lastSyncError: null,
-  });
-  useFocusStore.setState({
-    sessions: [],
-    currentSession: null,
-    activeMessageId: null,
-    queue: [],
-    queueIndex: -1,
-    lastFetchedAt: null,
-  });
-  useStardustStore.getState().clear();
-  useReminderStore.setState({
-    confirmedToday: new Set<ReminderType>(),
-    confirmedOccurrenceKeys: new Set<string>(),
-    confirmedDate: toLocalDateStr(Date.now()),
-    activePopupType: null,
-    activePopupOccurrence: null,
-    lastSessionActivity: null,
-    showQuickPicker: false,
-    pickerContext: null,
-  });
-  if (isMultiAccountIsolationV2Enabled()) {
-    clearScopedDomainPersistKeys(scope ?? readActiveStorageScope());
+export function clearLocalDomainStores(scope = readActiveStorageScope(), keepOffline = false): void {
+  cancelChatTasks();
+  resetDomainMemory();
+  if (!isMultiAccountIsolationV2Enabled()) {
     clearPersistedKeys(ALL_DOMAIN_PERSIST_KEYS);
-    return;
+  } else if (!keepOffline && scope.userId) {
+    purgeAccountStorage(scope.userId);
   }
-  clearPersistedKeys(ALL_DOMAIN_PERSIST_KEYS);
 }
 
 function shouldFetchDomain(lastFetchedAt: number | null | undefined): boolean {
@@ -211,6 +149,7 @@ async function runDomainRefreshQueue(tasks: Array<() => Promise<void>>, concurre
 }
 
 export async function refreshDomainStoresForSession(userId: string): Promise<void> {
+  const current = captureStorageGuard();
   const annotationStore = useAnnotationStore.getState();
   const chatStore = useChatStore.getState();
   const todoStore = useTodoStore.getState();
@@ -232,19 +171,19 @@ export async function refreshDomainStoresForSession(userId: string): Promise<voi
     () => runDomainRefreshStep('growth_bottles', userId, shouldFetchDomain(growthStore.lastFetchedAt), () => growthStore.fetchBottles()),
     () => runDomainRefreshStep('focus_sessions', userId, true, async () => {
       await focusStore.recoverSessionAfterHydration();
-      if (shouldFetchDomain(focusStore.lastFetchedAt)) {
+      if (current(userId) && shouldFetchDomain(focusStore.lastFetchedAt)) {
         await focusStore.fetchSessions();
       }
     }),
     () => runDomainRefreshStep('stardust', userId, true, async () => {
       await stardustStore.syncPendingStardusts();
-      if (shouldFetchDomain(stardustStore.lastFetchedAt)) {
+      if (current(userId) && shouldFetchDomain(stardustStore.lastFetchedAt)) {
         await stardustStore.fetchStardusts();
       }
     }),
   ];
 
-  await runDomainRefreshQueue(refreshTasks);
+  await runDomainRefreshQueue(refreshTasks.map(task => async () => { if (current(userId)) await task(); }));
 
   logDiagnostic('info', 'auth.domain_refresh.all.done', {
     userId,
@@ -320,13 +259,7 @@ export function resolveOAuthRedirectUrl(): string {
       return false;
     }
   };
-  if (Capacitor.isNativePlatform()) {
-    const nativeRedirect = IOS_OAUTH_REDIRECT_URL.trim();
-    if (nativeRedirect && isValidAbsoluteUrl(nativeRedirect)) {
-      return nativeRedirect;
-    }
-    return 'com.seeday.app://auth/callback';
-  }
+  if (Capacitor.isNativePlatform()) return getNativeAuthRedirectUrl();
   const webOrigin = typeof window !== 'undefined' ? window.location?.origin || '' : '';
   if (webOrigin && isValidAbsoluteUrl(webOrigin)) {
     return webOrigin;
@@ -342,6 +275,8 @@ export function resolveMembershipState(
   const nowMs = options?.nowMs ?? Date.now();
   const userMeta = user?.user_metadata || {};
   const appMeta = user?.app_metadata || {};
+  const expires = appMeta.membership_expires_at ?? userMeta.membership_expires_at;
+  const expired = expires != null && !(new Date(expires).getTime() > nowMs);
   const membershipCandidates = [
     appMeta.membership_plan,
     userMeta.membership_plan,
@@ -366,6 +301,7 @@ export function resolveMembershipState(
   ];
   for (const candidate of membershipCandidates) {
     const plan = normalizeMembershipPlan(candidate);
+    if (plan === 'plus' && expired) break;
     if (plan) {
       return {
         plan,
@@ -415,6 +351,11 @@ export function hydrateGrowthDailyGoalFromMeta(meta: Record<string, any>): void 
 
 export function setScopeForAuthUser(userId?: string | null, source: string = 'unknown'): StorageScope {
   const scope = resolveStorageScopeForUser(userId);
+  const previous = readActiveStorageScope();
+  if (previous.userId && previous.userId !== scope.userId) {
+    void cancelAllNotifications(true, previous.userId);
+    cancelChatTasks();
+  }
   setActiveStorageScope(scope);
   logStorageScopeEvent('scope_set', { source, scope: scope.type, userId: scope.userId });
   return scope;
@@ -422,7 +363,14 @@ export function setScopeForAuthUser(userId?: string | null, source: string = 'un
 
 export function applyLegacyScopeMigrationIfAllowed(scope: StorageScope, source: string, currentUserId: string): void {
   if (!isMultiAccountIsolationV2Enabled()) return;
-  const owner = readLocalDataOwner();
+  // Never let a later login assign itself a previously unowned legacy snapshot.
+  const legacyKey = 'seeday:legacy-owner:v1';
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  const storage = window.localStorage;
+  const initialOwner = storage.getItem(legacyKey) ?? readLocalDataOwner().userId ?? '';
+  storage.setItem(legacyKey, initialOwner);
+  if (initialOwner !== currentUserId) return;
+  const owner = { type: 'user' as const, userId: initialOwner };
   const dryRun = migrateLegacyV1PersistToScope(scope, { dryRun: true });
   if (dryRun.moved.length === 0) return;
   const autoMigrate = canAutoMigrateLegacyV1Persist({

@@ -86,6 +86,7 @@ export interface RootSegment {
 export type PlantApiStatus = 'too_early' | 'empty_day' | 'generated' | 'already_generated' | 'monthly_exhausted';
 
 export interface PlantGenerateRequest {
+  allowAi?: boolean;
   date: string;
   timezone: string;
   action?: 'generate' | 'snapshot_existing';

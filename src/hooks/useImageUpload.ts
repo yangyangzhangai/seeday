@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
+import { captureStorageGuard } from '../store/storageScope';
 import { useState } from 'react';
 import { supabase } from '../api/supabase';
 import {
@@ -73,6 +74,7 @@ export function useImageUpload() {
    *    to Supabase (and the local data URL replaced) when connectivity returns.
    */
   async function upload(file: File | Blob, messageId: string, slot: ChatImageSlot = 'imageUrl'): Promise<string> {
+    const stillCurrent = captureStorageGuard();
     setUploading(true);
     try {
       const storagePath = resolveChatImageStoragePath(messageId, slot);
@@ -85,14 +87,17 @@ export function useImageUpload() {
         compressed = file; // if compression fails, use original
       }
 
+      if (!stillCurrent()) return '';
       // Try Supabase Storage
       try {
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) return '';
         if (session) {
           const path = `${session.user.id}/${storagePath}`;
           const { error } = await supabase.storage
             .from(BUCKET)
             .upload(path, compressed, { upsert: true, contentType: 'image/jpeg' });
+          if (!stillCurrent()) return '';
           if (!error) {
             const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
             if (data.publicUrl) return data.publicUrl;
@@ -109,12 +114,15 @@ export function useImageUpload() {
       try {
         fallbackBlob = await compressImage(file, FALLBACK_QUALITY);
       } catch { /* use the already-compressed blob */ }
+      if (!stillCurrent()) return '';
+      const url = await blobToDataUrl(fallbackBlob);
+      if (!stillCurrent()) return '';
       useOutboxStore.getState().enqueue({
         kind: 'image.reupload',
         payload: { messageId, slot, storagePath },
         consecutiveFailures: 0,
       });
-      return await blobToDataUrl(fallbackBlob);
+      return url;
     } finally {
       setUploading(false);
     }
@@ -126,8 +134,9 @@ export function useImageUpload() {
    */
   async function remove(messageId: string, slot: ChatImageSlot, currentUrl?: string): Promise<void> {
     if (currentUrl?.startsWith('data:')) return; // local-only, nothing to remove
+    const stillCurrent = captureStorageGuard();
     const session = await getSupabaseSession();
-    if (!session) return;
+    if (!session || !stillCurrent(session.user.id)) return;
     const extractedPath = extractChatImageStoragePathFromUrl(currentUrl);
     const path = extractedPath ?? `${session.user.id}/${resolveLegacyChatImageStoragePath(messageId, slot)}`;
     await supabase.storage.from(BUCKET).remove([path]);

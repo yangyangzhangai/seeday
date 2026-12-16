@@ -8,6 +8,8 @@
  * Call this hook once at the top of the app (after auth is initialised).
  * The hook is a no-op when the user is not signed in.
  */
+import { isMessagePendingDeletion } from '../store/useOutboxStore';
+import { captureStorageGuard } from '../store/storageScope';
 import { useEffect, useRef } from 'react';
 import { getLocalDateString } from '../store/chatHelpers';
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -100,6 +102,8 @@ export function useRealtimeSync() {
     }
 
     const userId = user.id;
+    const current = captureStorageGuard();
+    let active = true;
 
     const highFrequencyChannel = supabase
       .channel(`user-sync-hf-${userId}`)
@@ -109,6 +113,8 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
+          if (isMessagePendingDeletion(row.id)) return;
           const msg = fromDbMessage(row);
           const dateStr = getLocalDateString(new Date(msg.timestamp));
           useChatStore.setState(state => {
@@ -133,6 +139,8 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'messages', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
+          if (isMessagePendingDeletion(row.id)) return;
           const msg = fromDbMessage(row);
           const dateStr = getLocalDateString(new Date(msg.timestamp));
           useChatStore.setState(state => {
@@ -155,6 +163,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'messages', filter: `user_id=eq.${userId}` },
         ({ old: row }) => {
+          if (!active || !current(userId)) return;
           useChatStore.setState(state => {
             const newDateCache: Record<string, import('../store/useChatStore.types').Message[]> = {};
             for (const [date, msgs] of Object.entries(state.dateCache)) {
@@ -173,6 +182,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'moods', filter: `user_id=eq.${userId}` },
         ({ new: row, old: oldRow, eventType }) => {
+          if (!active || !current(userId)) return;
           const newRow = row as { message_id?: string } | null;
           const prevRow = oldRow as { message_id?: string } | null;
           const messageId = (newRow?.message_id ?? prevRow?.message_id) as string | undefined;
@@ -221,6 +231,7 @@ export function useRealtimeSync() {
           filter: `user_id=eq.${userId}`,
         },
         ({ new: row, eventType }) => {
+          if (!active || !current(userId)) return;
           if (eventType === 'DELETE' || !row) return;
           const response = parseReminderResponseRow(row);
           if (!response) return;
@@ -234,6 +245,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'todos', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const todo = fromDbTodo(row);
           useTodoStore.setState(state => {
             const nextState = mergeRealtimeTodoInsert(state, todo);
@@ -245,6 +257,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'todos', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const updatedRow = row as { id: string; deleted_at?: string | null };
           if (updatedRow.deleted_at) {
             useTodoStore.setState(state => {
@@ -266,6 +279,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'todos', filter: `user_id=eq.${userId}` },
         ({ old: row }) => {
+          if (!active || !current(userId)) return;
           useTodoStore.setState(state => ({
             todos: state.todos.filter(t => t.id !== row.id),
           }));
@@ -277,6 +291,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'bottles', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const bottle: Bottle = {
             id: row.id as string,
             name: row.name as string,
@@ -296,6 +311,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'bottles', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           useGrowthStore.setState(state => ({
             bottles: row.status === 'irrigated'
               ? state.bottles.filter(b => b.id !== row.id)   // irrigated = remove locally
@@ -312,6 +328,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'bottles', filter: `user_id=eq.${userId}` },
         ({ old: row }) => {
+          if (!active || !current(userId)) return;
           useGrowthStore.setState(state => ({
             bottles: state.bottles.filter(b => b.id !== row.id),
           }));
@@ -323,6 +340,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'reports', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const report = fromDbReport(row);
           useReportStore.setState((state) => ({
             reports: mergeReportByWindow(state.reports, report),
@@ -333,6 +351,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'reports', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const report = fromDbReport(row);
           useReportStore.setState((state) => ({
             reports: mergeReportByWindow(state.reports, report),
@@ -343,6 +362,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'reports', filter: `user_id=eq.${userId}` },
         ({ old: row }) => {
+          if (!active || !current(userId)) return;
           useReportStore.setState((state) => ({
             reports: state.reports.filter((item) => item.id !== row.id),
           }));
@@ -354,6 +374,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'annotations', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const annotation = fromDbAnnotation(row);
           useAnnotationStore.setState((state) => {
             if (state.annotations.some((item) => item.id === annotation.id)) return state;
@@ -365,6 +386,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'annotations', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const annotation = fromDbAnnotation(row);
           useAnnotationStore.setState((state) => {
             const exists = state.annotations.some((item) => item.id === annotation.id);
@@ -383,6 +405,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'annotations', filter: `user_id=eq.${userId}` },
         ({ old: row }) => {
+          if (!active || !current(userId)) return;
           useAnnotationStore.setState((state) => ({
             annotations: state.annotations.filter((item) => item.id !== row.id),
             currentAnnotation: state.currentAnnotation?.id === row.id ? null : state.currentAnnotation,
@@ -395,6 +418,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'focus_sessions', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const session: FocusSession = {
             id: row.id as string,
             todoId: (row.todo_id as string) ?? '',
@@ -413,6 +437,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'focus_sessions', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const session: FocusSession = {
             id: row.id as string,
             todoId: (row.todo_id as string) ?? '',
@@ -436,6 +461,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'focus_sessions', filter: `user_id=eq.${userId}` },
         ({ old: row }) => {
+          if (!active || !current(userId)) return;
           useFocusStore.setState((state) => ({
             sessions: state.sessions.filter((item) => item.id !== row.id),
           }));
@@ -447,6 +473,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'stardust_memories', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const memory = fromDbStardust(row);
           useStardustStore.setState((state) => {
             if (state.memories.some((item) => item.id === memory.id)) return state;
@@ -465,6 +492,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'stardust_memories', filter: `user_id=eq.${userId}` },
         ({ new: row }) => {
+          if (!active || !current(userId)) return;
           const memory = fromDbStardust(row);
           useStardustStore.setState((state) => {
             const exists = state.memories.some((item) => item.id === memory.id);
@@ -485,6 +513,7 @@ export function useRealtimeSync() {
         'postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'stardust_memories', filter: `user_id=eq.${userId}` },
         ({ old: row }) => {
+          if (!active || !current(userId)) return;
           useStardustStore.setState((state) => {
             const memories = state.memories.filter((item) => item.id !== row.id);
             const memoryIdByMessageId = memories.reduce<Record<string, string>>((acc, item) => {
@@ -503,6 +532,7 @@ export function useRealtimeSync() {
     lowFrequencyChannelRef.current = lowFrequencyChannel;
 
     return () => {
+      active = false;
       teardownChannels();
     };
   }, [user?.id]);

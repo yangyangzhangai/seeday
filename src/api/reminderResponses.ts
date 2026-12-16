@@ -55,15 +55,7 @@ export async function fetchReminderResponses(
 ): Promise<ReminderResponseRecord[]> {
   const { data, error } = await supabase
     .from('reminder_responses')
-    .select([
-      'user_id',
-      'occurrence_key',
-      'occurrence_date',
-      'reminder_type',
-      'scheduled_for',
-      'response_kind',
-      'responded_at',
-    ].join(','))
+    .select('user_id,occurrence_key,occurrence_date,reminder_type,scheduled_for,response_kind,responded_at')
     .eq('user_id', userId)
     .eq('occurrence_date', occurrenceDate);
   if (error) throw error;

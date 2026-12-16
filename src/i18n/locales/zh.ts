@@ -1,5 +1,5 @@
 import type { TranslationKeys } from './en';
-const zhBase: TranslationKeys = {
+const zhBase = {
     // ── 通用 ──
     app_name: 'Seeday',
     confirm: '确认',
@@ -286,6 +286,23 @@ const zhBase: TranslationKeys = {
     plant_tap_to_flip: '轻点翻转',
     plant_card_diary_button: '生成日记',
     // ── 认证页面 ──
+    image_take_photo: "拍照",
+    image_choose_photo: "从照片中选择",
+    image_choose_file: "选择文件",
+    image_camera_denied: "无法使用相机。请在 iPhone 或 iPad 的“设置”中允许 Seeday 使用相机，也可以直接从照片中选择图片。",
+    image_pick_failed: "无法打开相机或读取图片，请重试或选择其他图片。",
+    auth_forgot_password: "忘记密码？",
+    auth_recovery_back: "返回登录",
+    auth_recovery_title: "重置密码",
+    auth_recovery_hint: "请输入注册 Seeday 时使用的邮箱，我们会向该邮箱发送验证码。",
+    auth_recovery_send: "发送验证码",
+    auth_recovery_sent: "如果 {{email}} 已注册，请查看邮箱，输入收到的验证码并设置新密码。",
+    auth_recovery_code: "邮箱验证码",
+    auth_recovery_invalid: "验证码无效或已过期，请检查或重新获取。",
+    auth_recovery_send_failed: "暂时无法发送验证码，请稍后重试。",
+    auth_recovery_update_failed: "未能确认密码已更新。请尝试登录，或重新获取验证码后再试。",
+    auth_recovery_done: "请返回登录页，使用新密码登录。",
+    membership_active_label: "已开通",
     auth_welcome_back: '欢迎回来',
     auth_create_account: '创建账号',
     auth_login_subtitle: '登录以同步您的数据',
@@ -654,5 +671,5 @@ const zhBase: TranslationKeys = {
 };
 
 import { zhExtra } from './zh.extra';
-const zh = { ...zhBase, ...zhExtra };
+const zh: TranslationKeys = { ...zhBase, ...zhExtra };
 export default zh;

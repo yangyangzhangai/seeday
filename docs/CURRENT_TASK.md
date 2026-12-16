@@ -2,10 +2,22 @@
 
 2026-12-03: Local fixes for B-01 through B-03. Apply scripts/iap_subscription_owners.sql before backend rollout and rebuild iOS. Sandbox purchase/restore and device account switching remain release checks.
 
-Last Updated: 2026-12-03
+Last Updated: 2026-12-16
 Owner: current working session
 
 Session Notes:
+
+- 2026-12-16 · A-22–A-36. Local review fixes and regression results are recorded in docs/SEEDAY_A_CODE_AUDIT.md. Original 45 isolated checks and 935 project tests passed. Local unsigned iOS Release contains no source maps. Deploy the updated plant handler with the candidate backend before device verification. Signed TestFlight, live access controls, disclosures, Sandbox and reviewer B checks remain open. No submission or deployment was made in this round.
+
+- 2026-12-16: Local device fixes A-17, A-18, A-19 and A-21 are in the working tree. Check the Supabase Reset Password template for `{{ .Token }}` before live testing. See the A audit report for device acceptance. No production changes or TestFlight upload.
+
+- 2026-12-16: Switched the local iOS API base to the www host for A-20 and copied the rebuilt web assets into the Xcode project. A new TestFlight build must verify AI responses and subscription restoration on device. Build 61 still uses the root host. See docs/SEEDAY_A_CODE_AUDIT.md.
+
+- 2026-12-11: Applied local fixes for B-06 and B-07. Annotation ownership comes from the authenticated server session. Account deletion retains the originating account and storage scope and the API rejects a mismatched account assertion before deletion. The historical Gemini credential revocation (B-08), candidate deployment and disposable-account device checks remain pending. See docs/SEEDAY_B_CODE_AUDIT.md.
+
+- 2026-12-10: Applied local fixes for A-13 through A-16 from the independent code re-review. AI requests recheck the originating account, storage-scope revision and consent before sending. IAP restore checks the next candidate after an explicit ownership conflict. Purchase and restore report success only after verified Plus delivery. Reading a Keychain session retries removal of legacy iOS copies. Device and StoreKit Sandbox checks remain pending. See docs/SEEDAY_A_CODE_AUDIT.md.
+
+- 2026-12-04: Applied A-side review fixes locally. Outbox work is bound to the storage-scope revision. iOS OAuth exchanges authorization codes with PKCE and session storage migrates to device-only Keychain. The iOS paywall uses StoreKit prices, provides explicit restore, and acknowledges transactions only after verified entitlement delivery. Input telemetry no longer sends or stores raw input on current paths. Capacitor iOS is pinned to 7.6.9 and UIKit public notifications replace the keyboard dependency. Final signed TestFlight, Sandbox, production deployment and disclosure verification remain pending. See docs/SEEDAY_A_CODE_AUDIT.md.
 
 - 2026-10-29: Fixed reported Vercel Node ESM compile errors: shared annotation parser no longer reads Vite-only `import.meta.env` on failure; server-reachable type imports use `.js`; diary signoff reads the last array element without ES2022 `at`. Excluded API test files from deployment via `.vercelignore` and corrected subscription test import. Added `tsconfig.server.json` and `lint:server` to `lint:all` because root `tsc --noEmit` does not check referenced projects or server entrypoints. Native Node parser regression covers malformed/invalid output. Validation: server typecheck, lint/docs/state checks, full secret scan and production build pass; all 861 existing tests pass and the new native Node regression passes after correcting its punctuation expectation. Explicit app/node typechecks report 29/2 pre-existing errors, identical to HEAD with no new diagnostics; user authorized committing and pushing this fix on 2026-10-29; deployment outcome remains unverified. These build errors do not establish the cause of the earlier classifier 401.
 

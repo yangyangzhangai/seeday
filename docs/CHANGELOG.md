@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-12-16 — A-22 through A-36 follow-up
+
+- Isolate login lifetimes, preserve scoped offline work, discard stale callbacks and prevent unowned legacy imports. Bind chat, profile, report, telemetry and reminder operations to their originating account.
+- Preserve rejected drafts, queue failed edits, prioritize deletions over older writes and retain unloaded image retries. Respect local consent withdrawal in plant generation. Drain pending StoreKit transactions and reject expired plan snapshots.
+- Disable distributed Vite source maps. Align app and tooling types with installed dependencies and add seven regression checks. See `docs/SEEDAY_A_CODE_AUDIT.md` for test evidence and live checks still outstanding.
+
+## 2026-12-16 — device review follow-up
+
+- A-17. Check iOS camera permission before presenting capture. Support photos and files through system pickers for chat images and avatars.
+- A-18. Wait for the current account's consent record before automatic prompting. Blocked AI requests no longer reopen the dialog. Preserve declined and withdrawn decisions during startup and pending writes.
+- A-19. Add email-code password recovery to both login forms using an isolated in-memory Supabase session. The Reset Password email must include `{{ .Token }}`.
+- A-21. Display the existing benefits card for Pro accounts without an upgrade button. Added localized Chinese, English and Italian copy.
+
+## 2026-12-16 — iOS API endpoint (A-20)
+
+- Use `https://www.seedayapp.com/api` for new iOS bundles to avoid the root domain's redirect loop on subscription and AI requests. Updated the iOS examples to match. Build 61 retains its original endpoint.
+
+## 2026-12-11 — pre-submission account binding
+
+- Derive annotation cache, narrative state and telemetry ownership from the authenticated server session. The app no longer sends an annotation owner field.
+- Bind account deletion to the confirmed account and storage scope across Apple reauthorization and session lookup. The server accepts an account assertion for newer builds and validates it before side effects. Post-deletion sign-out rechecks the active account.
+
+## 2026-12-10 — iOS code re-review fixes
+
+- Bound AI requests to the initiating account and storage-scope revision, with consent checked again before sending.
+- Preserved StoreKit restore order and continued to the next candidate only on an explicit account ownership conflict. Purchase and restore report success only when verification delivers Plus.
+- Retried legacy iOS session cleanup on Keychain reads, including after interrupted migration.
+
+## 2026-12-04 — iOS pre-submission hardening
+
+- 2026-12-04: Applied A-side review fixes locally. Outbox work is bound to the storage-scope revision. iOS OAuth exchanges authorization codes with PKCE and session storage migrates to device-only Keychain. The iOS paywall uses StoreKit prices, provides explicit restore, and acknowledges transactions only after verified entitlement delivery. Input telemetry no longer sends or stores raw input on current paths. Capacitor iOS is pinned to 7.6.9 and UIKit public notifications replace the keyboard dependency. Final signed TestFlight, Sandbox, production deployment and disclosure verification remain pending. See docs/SEEDAY_A_CODE_AUDIT.md.
+
 ## 2026-12-03 · B 角色送审审核修复
 
 - 遥测报表只接受服务端控制的管理员角色或允许名单。客户端导航也移除了对用户可编辑角色的信任。

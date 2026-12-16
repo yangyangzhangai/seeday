@@ -13,6 +13,7 @@ import { requireSupabaseRequestAuth } from '../src/server/supabase-request-auth.
 
 interface DeleteAccountRequestBody {
   authorizationCode?: unknown;
+  expectedUserId?: unknown;
 }
 
 function normalizeOptionalString(value: unknown): string | null {
@@ -40,6 +41,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const body = getRequestBody(req);
+  if (body.expectedUserId !== undefined && body.expectedUserId !== user.id) {
+    return jsonError(res, 409, 'delete_account_context_changed');
+  }
   const appleInput: AppleRevokeInput = {
     authorizationCode: normalizeOptionalString(body.authorizationCode) ?? undefined,
   };

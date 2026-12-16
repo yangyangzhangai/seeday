@@ -3,6 +3,7 @@ import { PERSIST_DOMAINS, getV1PersistKey, type PersistDomain } from './persistK
 
 const STORAGE_SCOPE_KEY = 'seeday:active-storage-scope:v2';
 const PERSIST_V2_PREFIX = 'seeday:v2';
+let scopeRevision = 0;
 
 export type StorageScope =
   | { type: 'unresolved'; userId: null }
@@ -51,8 +52,55 @@ export function readActiveStorageScope(): StorageScope {
   return parseStorageScope(window.localStorage.getItem(STORAGE_SCOPE_KEY));
 }
 
+export function getStorageScopeRevision(): number {
+  return scopeRevision;
+}
+
+export interface AccountScopeSnapshot {
+  readonly userId: string;
+  readonly revision: number;
+}
+
+export function captureAccountScope(userId: string): AccountScopeSnapshot {
+  return { userId, revision: getStorageScopeRevision() };
+}
+
+export function isAccountScopeCurrent(snapshot: AccountScopeSnapshot, userId?: string | null): boolean {
+  return snapshot.userId === userId && snapshot.revision === getStorageScopeRevision();
+}
+
+// A request can outlive sign-out and even a second login to the same account.
+export function captureStorageGuard() {
+  const revision = getStorageScopeRevision();
+  const origin = readActiveStorageScope();
+  return (sessionUserId?: string | null) => {
+    const current = readActiveStorageScope();
+    if (revision !== getStorageScopeRevision() || current.type !== origin.type || current.userId !== origin.userId) return false;
+    if (sessionUserId && origin.type !== 'unresolved') return origin.userId === sessionUserId;
+    return true;
+  };
+}
+
+export function purgeAccountStorage(userId: string): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  const store = window.localStorage;
+  const scope = resolveStorageScopeForUser(userId);
+  const prefix = isMultiAccountIsolationV2Enabled() ? PERSIST_V2_PREFIX + ':user:' + scope.userId + ':local:' : null;
+  const keys = [getScopedClientStorageKey('chat_input_draft', scope), getScopedClientStorageKey('auth_avatar_url', scope),
+    'seeday_pending_profile_v2_' + userId, 'seeday_pending_account_state_v1_' + userId, 'seeday_onboarded_' + userId];
+  if (prefix) keys.push(...Object.keys(store).filter(key => key.startsWith(prefix)));
+  if (typeof store.removeItem !== 'function') return;
+  clearScopedDomainPersistKeys(scope);
+  for (const key of keys) store.removeItem(key);
+}
+
 export function setActiveStorageScope(scope: StorageScope): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
+  const current = readActiveStorageScope();
+  if (current.type !== scope.type || current.userId !== scope.userId) {
+    scopeRevision++;
+    try { window.sessionStorage?.removeItem('live-input-telemetry-session-id'); } catch { /* private mode */ }
+  }
   const payload = scope.type === 'user'
     ? { type: 'user', userId: scope.userId }
     : { type: scope.type, userId: null };

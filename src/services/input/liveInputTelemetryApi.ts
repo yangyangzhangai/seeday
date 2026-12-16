@@ -19,7 +19,6 @@ export interface LiveInputTelemetryBaseEvent {
 
 export interface LiveInputClassificationIngestRequest extends LiveInputTelemetryBaseEvent {
   eventType: 'classification';
-  rawInput: string;
   inputLength: number;
   kind: LiveInputKind;
   internalKind: InternalLiveInputKind;
@@ -27,13 +26,11 @@ export interface LiveInputClassificationIngestRequest extends LiveInputTelemetry
   reasons: string[];
   relatedActivityId?: string;
   containsMoodSignal?: boolean;
-  extractedMood?: string;
   messageId?: string;
 }
 
 export interface LiveInputCorrectionIngestRequest extends LiveInputTelemetryBaseEvent {
   eventType: 'correction';
-  rawInput?: string;
   inputLength: number;
   fromKind: LiveInputTelemetryCorrectionKind;
   toKind: LiveInputTelemetryCorrectionKind;

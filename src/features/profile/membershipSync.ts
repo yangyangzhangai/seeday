@@ -43,9 +43,11 @@ export function applyMembershipOptimistic(plan?: MembershipPlan): void {
 }
 
 export async function refreshMembershipFromServer(): Promise<void> {
+  const userId = useAuthStore.getState().user?.id;
+  if (!userId) return;
   try {
     const { data, error } = await supabase.auth.getUser();
-    if (error || !data?.user) {
+    if (error || data?.user?.id !== userId || useAuthStore.getState().user?.id !== userId) {
       return;
     }
 

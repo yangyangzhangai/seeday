@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../../store/useAuthStore';
+import { captureAccountScope } from '../../../store/storageScope';
 import { APP_GLASS_BUTTON_BASE_STYLE, APP_MODAL_TITLE_CLASS } from '../../../lib/modalTheme';
 
 interface Props {
@@ -14,18 +15,23 @@ export const DeleteAccountModal: React.FC<Props> = ({ onClose }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { deleteAccount } = useAuthStore();
+  const [origin] = useState(() => {
+    const userId = useAuthStore.getState().user?.id;
+    return userId ? captureAccountScope(userId) : null;
+  });
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleDelete = async () => {
-    if (!confirmed) return;
+    if (!confirmed || !origin) return;
     setLoading(true);
     setError(null);
     try {
-      const result = await deleteAccount();
+      const result = await deleteAccount(origin);
       if (result.error) throw result.error;
-      navigate('/onboarding', { replace: true });
+      if (useAuthStore.getState().user) onClose();
+      else navigate('/onboarding', { replace: true });
     } catch {
       setError(t('delete_account_error'));
       setLoading(false);
@@ -97,7 +103,7 @@ export const DeleteAccountModal: React.FC<Props> = ({ onClose }) => {
         {/* Buttons */}
         <button
           onClick={handleDelete}
-          disabled={!confirmed || loading}
+          disabled={!confirmed || !origin || loading}
           className="app-body mb-2.5 w-full rounded-[50px] py-3 font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40"
           style={{
             ...APP_GLASS_BUTTON_BASE_STYLE,
