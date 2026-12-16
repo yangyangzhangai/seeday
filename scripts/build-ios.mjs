@@ -22,7 +22,7 @@ if (!/^https?:\/\//i.test(normalizedApiBase)) {
 }
 
 // Auto-append /api if the URL looks like a bare domain (no path component beyond /)
-// e.g. https://seedayapp.com → https://seedayapp.com/api
+// e.g. https://www.seedayapp.com → https://www.seedayapp.com/api
 const parsedUrl = new URL(normalizedApiBase);
 if (parsedUrl.pathname === '/' || parsedUrl.pathname === '') {
   normalizedApiBase = `${normalizedApiBase}/api`;

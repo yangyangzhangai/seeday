@@ -1,4 +1,5 @@
-import { configDefaults, defineConfig } from 'vitest/config';
+import { configDefaults, type UserConfig as VitestConfig } from 'vitest/config';
+import { defineConfig, type UserConfig } from 'vite';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { youwareVitePlugin } from '@youware/vite-plugin-react';
@@ -9,7 +10,7 @@ const paymentAlias = paymentMode === 'iap'
   : path.resolve(__dirname, './src/services/payment/stripe');
 
 // https://vite.dev/config/
-export default defineConfig({
+const config: UserConfig & Pick<VitestConfig, 'test'> = {
   test: {
     exclude: [...configDefaults.exclude, '**/.claude/worktrees/**'],
   },
@@ -24,7 +25,9 @@ export default defineConfig({
     port: 5173,
   },
   build: {
-    sourcemap: true,
+    sourcemap: false,
   },
   base: '/',
-});
+};
+
+export default defineConfig(config);
