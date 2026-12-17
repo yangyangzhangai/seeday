@@ -44,11 +44,19 @@ export function monitorMembership(owner?: string) {
     applyMembership(user);
     void refreshMembershipFromServer();
   };
+  const refreshVisible = () => {
+    if (document.visibilityState === 'visible' && useAuthStore.getState().user?.id === owner) {
+      void refreshMembershipFromServer();
+    }
+  };
+  refreshVisible();
   const timer = window.setInterval(recheck, 30_000);
-  document.addEventListener('visibilitychange', recheck);
+  const refreshTimer = window.setInterval(refreshVisible, 300_000);
+  document.addEventListener('visibilitychange', refreshVisible);
   return () => {
     window.clearInterval(timer);
-    document.removeEventListener('visibilitychange', recheck);
+    window.clearInterval(refreshTimer);
+    document.removeEventListener('visibilitychange', refreshVisible);
     stop();
   };
 }

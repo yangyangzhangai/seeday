@@ -1,5 +1,7 @@
 # Store Layer Guide
 
+2026-12-17 · monitorMembership 在登录、回前台、前台每五分钟和交易更新时刷新可信会员状态，每 30 秒检查本地到期。见 [B-10](../../docs/MEMBERSHIP_SPEC.md)。
+
 2026-12-03: Pending annotation reads, writes and retries are scoped to the originating account epoch, including A-to-B-to-A switches.
 
 `src/store/*` 是 Zustand 状态层，负责页面状态、数据同步编排、以及本地持久化策略。

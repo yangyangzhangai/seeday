@@ -14,6 +14,10 @@
 4. 密钥统一从 `process.env` 读取；模型由 `src/server/ai-routing.ts` 集中选择，仅使用 DeepSeek，关闭 thinking。模型/语言映射、请求预算见 `docs/AI_USAGE_INVENTORY.md`。
 5. 第三方 AI 端点必须在调用服务商前核验当前版本的 `user_account_state.ai_consent_*`。纯 AI 端点未同意返回 `403 ai_consent_required`，consent 状态无法读取时返回 `503 ai_consent_verification_failed`；不得因校验故障放行。
 
+## Apple V2 (B-10)
+
+POST /api/subscription?apple=production or ?apple=sandbox accepts only Apple's signedPayload JSON. The server verifies the notification and nested JWS before any service-role writes. The dedicated branch never executes a client action. Verified TEST, ignored, duplicate and processed events return 200. Invalid input or signature returns 400, conflicting ownership 409, temporary failures 503. Both device verification and webhooks require scripts/iap_lifecycle.sql. See [deployment and real-device checks](../docs/MEMBERSHIP_SPEC.md).
+
 ## 端点清单（与当前实现一致）
 
 | Method | Route | File | Success shape |
@@ -50,7 +54,7 @@ Frontend annotation and report-diary requests now include the current `aiMode`, 
 `/api/diary` now supports `mode: 'full' | 'teaser'`; teaser mode uses deterministic template selection (no LLM call) for Free diary teaser rendering.
 `/api/diary` full mode uses a soft 2-4 paragraph length target and never post-slices the generated body by character or word count. Provider truncation or a missing terminal sentence triggers one concise retry; a second incomplete result returns an error so it cannot be persisted as a generated diary.
 `/api/diary` `action='insight'` returns one complete card-sized phrase: Chinese uses a 20-character safety budget, while English and Italian use at most eight whole words and are never sliced mid-word.
-`/api/subscription` requires `Authorization: Bearer <supabase access token>` and `SUPABASE_SERVICE_ROLE_KEY`; iOS flow supports `source='iap'` (`activate`/`restore`) and web stripe flow supports `source='stripe'` with `action='stripe_checkout'` (create checkout session URL) + `action='stripe_finalize'` (verify returned `stripe_session_id` then persist membership metadata). The handler now also mirrors the normalized plan/trial snapshot into `public.user_account_state` so frontend onboarding/account-state reads do not depend on ad-hoc metadata aliases alone.
+`/api/subscription` (client actions) requires `Authorization: Bearer <supabase access token>` and `SUPABASE_SERVICE_ROLE_KEY`; iOS flow supports `source='iap'` (`activate`/`restore`) and web stripe flow supports `source='stripe'` with `action='stripe_checkout'` (create checkout session URL) + `action='stripe_finalize'` (verify returned `stripe_session_id` then persist membership metadata). The handler now also mirrors the normalized plan/trial snapshot into `public.user_account_state` so frontend onboarding/account-state reads do not depend on ad-hoc metadata aliases alone.
 
 `cancel` 已删除。Apple 自动续费通过系统管理页处理。`activate_trial` 为 Seeday 独立试用。网页 `stripe_prices` 返回 `{ plans: [{ id, amount, currency }] }`，按服务端配置查询价格并校验周期，缺失商品不展示价格。
 Apple App Store Server API authorization JWTs are signed with ES256 using the JWS-required IEEE-P1363 signature encoding. Transaction lookup uses Apple's current `api.storekit.apple.com` hosts and retries against Sandbox when Production returns `401` or `404`, covering TestFlight/Sandbox transactions without changing the client request contract; `api/subscription.test.ts` guards both behaviors.

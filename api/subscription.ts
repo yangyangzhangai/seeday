@@ -1,4 +1,6 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> api/README.md
+import { appleVerifier, applyLifecycle, lifecycleEvent, receiveApple, type StoreEnv } from '../src/server/apple-notifications.js';
+import type { JWSTransactionDecodedPayload as AppleTransactionPayload } from '@apple/app-store-server-library';
 import { randomUUID } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createPrivateKey, createSign } from 'node:crypto';
@@ -26,15 +28,6 @@ interface SubscriptionRequestBody {
   returnPath?: string;
 }
 
-interface AppleTransactionPayload {
-  appAccountToken?: string;
-  productId?: string;
-  expiresDate?: number | string;
-  revocationDate?: number | string;
-  bundleId?: string;
-  transactionId?: string;
-  originalTransactionId?: string;
-}
 
 interface VerifiedMembership {
   plan: MembershipPlan;
@@ -83,28 +76,6 @@ function normalizeSource(value: unknown): SubscriptionSource | null {
 function normalizePlanType(value: unknown): PlanType | null {
   if (value === 'monthly' || value === 'annual') return value;
   return null;
-}
-
-function toIso(value: number | string | undefined): string | null {
-  if (value === undefined) return null;
-  const rawMs = typeof value === 'string' ? Number(value) : value;
-  if (!Number.isFinite(rawMs)) return null;
-  const date = new Date(rawMs);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toISOString();
-}
-
-function isActiveSubscription(payload: AppleTransactionPayload): boolean {
-  if (payload.revocationDate !== undefined) return false;
-  const expiresAt = toIso(payload.expiresDate);
-  if (!expiresAt) return false;
-  return new Date(expiresAt).getTime() > Date.now();
-}
-
-function productIdByPlan(planType: PlanType): string {
-  const monthly = process.env.APPLE_IAP_PRODUCT_MONTHLY || 'seeday.pro.monthly';
-  const annual = process.env.APPLE_IAP_PRODUCT_ANNUAL || 'seeday.pro.annual';
-  return planType === 'annual' ? annual : monthly;
 }
 
 function parseProductIdAliases(raw: string | undefined): string[] {
@@ -176,20 +147,6 @@ function base64UrlEncode(input: Buffer | string): string {
     .replace(/\//g, '_');
 }
 
-function decodeJwtPayload<T = Record<string, unknown>>(token: string): T | null {
-  const parts = token.split('.');
-  if (parts.length < 2) return null;
-  const payloadPart = parts[1];
-  const normalized = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
-  try {
-    const decoded = Buffer.from(padded, 'base64').toString('utf8');
-    return JSON.parse(decoded) as T;
-  } catch {
-    return null;
-  }
-}
-
 export function buildAppleApiToken(bundleId: string): string {
   const issuerId = getEnv('APPLE_IAP_ISSUER_ID').trim();
   const keyId = getEnv('APPLE_IAP_KEY_ID').trim();
@@ -222,12 +179,12 @@ export function buildAppleApiToken(bundleId: string): string {
 }
 
 async function fetchAppleTransaction(
-  apiBase: string,
+  apiBase: string, environment: StoreEnv, bundleId: string,
   bearerToken: string,
   transactionId: string,
 ): Promise<{ payload: AppleTransactionPayload | null; status: number }> {
   const response = await fetch(`${apiBase}/inApps/v1/transactions/${encodeURIComponent(transactionId)}`, {
-    method: 'GET',
+    method: 'GET', redirect: 'error',
     headers: {
       Authorization: `Bearer ${bearerToken}`,
       Accept: 'application/json',
@@ -249,7 +206,8 @@ async function fetchAppleTransaction(
   }
 
   return {
-    payload: decodeJwtPayload<AppleTransactionPayload>(data.signedTransactionInfo),
+    payload: await appleVerifier(data.signedTransactionInfo, environment, bundleId)
+      .verifyAndDecodeTransaction(data.signedTransactionInfo),
     status: response.status,
   };
 }
@@ -266,7 +224,7 @@ export async function fetchAppleTransactionAcrossEnvironments(
 
   for (const endpoint of endpoints) {
     const token = buildAppleApiToken(bundleId);
-    const result = await fetchAppleTransaction(endpoint.apiBase, token, transactionId);
+    const result = await fetchAppleTransaction(endpoint.apiBase, endpoint.environment, bundleId, token, transactionId);
     statuses.push(result.status);
     if (result.payload) {
       return { payload: result.payload, environment: endpoint.environment };
@@ -301,22 +259,28 @@ async function verifyIapMembership(params: {
   transactionId: string;
   productId: string;
   planType: PlanType;
-  originalTransactionId: string | null;
-}): Promise<VerifiedMembership> {
+}) {
+  const { payload, env } = await findIapTransaction(params.transactionId);
+  if (!payload.productId || payload.productId !== params.productId ||
+      !productIdsByPlan(params.planType).includes(payload.productId)) {
+    throw new Error('Purchased product does not match requested plan');
+  }
+  await confirmIapOwner(payload, params.userId, params.transactionId, env,
+    (args) => params.adminClient.rpc('claim_iap_subscription', args));
+  const persisted = await applyLifecycle(params.adminClient, lifecycleEvent(payload, env));
+  if (persisted.result === 'isolated') throw new Error('iap_sandbox_isolated');
+  return { plan: persisted.plan, expiresAt: persisted.expiresAt, environment: env };
+}
 
+async function findIapTransaction(transactionId: string) {
   const allowedBundleIds = bundleIdsForVerification();
-  const allowedProductIds = productIdsByPlan(params.planType);
-  const expectedProductId = productIdByPlan(params.planType);
-
-
-
   let payload: AppleTransactionPayload | null = null;
   let env: 'production' | 'sandbox' = 'production';
   let lastError: Error | null = null;
 
   for (const bundleId of allowedBundleIds) {
     try {
-      const source = await fetchAppleTransactionAcrossEnvironments(bundleId, params.transactionId);
+      const source = await fetchAppleTransactionAcrossEnvironments(bundleId, transactionId);
       if (!source) {
         continue;
       }
@@ -335,25 +299,7 @@ async function verifyIapMembership(params: {
   if (!payload) {
     throw lastError || new Error('Transaction not found in Apple production/sandbox');
   }
-  if (!payload.productId) {
-    throw new Error('Apple payload missing productId');
-  }
-  if (payload.productId !== params.productId || !allowedProductIds.includes(payload.productId)) {
-    throw new Error('Purchased product does not match requested plan');
-  }
-
-  await confirmIapOwner(payload, params.userId, params.transactionId, env,
-    (args) => params.adminClient.rpc('claim_iap_subscription', args));
-
-  const isActive = isActiveSubscription(payload);
-  return {
-    plan: isActive ? 'plus' : 'free',
-    expiresAt: toIso(payload.expiresDate),
-    productId: payload.productId || params.productId || expectedProductId,
-    transactionId: payload.transactionId || params.transactionId,
-    originalTransactionId: payload.originalTransactionId || params.originalTransactionId,
-    environment: env,
-  };
+  return { payload, env };
 }
 
 async function persistMembershipMetadata(params: {
@@ -436,6 +382,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   if (!requireMethod(req, res, 'POST')) return;
 
 
+  if (req.query?.apple !== undefined) {
+    return receiveApple(req, res, [...productIdsByPlan('monthly'), ...productIdsByPlan('annual')]);
+  }
   const auth = await requireSupabaseRequestAuth(req, res);
   if (!auth) {
     return;
@@ -570,48 +519,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     if (source !== 'iap' || (action !== 'restore' && action !== 'activate')) {
       return jsonError(res, 400, 'Unsupported subscription action');
     }
-    {
-      const transactionId = normalizeString(body.transactionId, 120);
-      const productId = normalizeString(body.productId, 200);
-      const originalTransactionId = normalizeString(body.originalTransactionId, 120);
-      if (!transactionId || !productId || !planType) {
-        jsonError(res, 400, 'Missing transactionId, productId, or planType');
-        return;
-      }
-
-      membership = await verifyIapMembership({
-        userId: auth.user.id,
-        adminClient: auth.adminClient,
-        transactionId,
-        productId,
-        planType,
-        originalTransactionId,
-      });
-    }
-
-    const persisted = await persistMembershipMetadata({
-      userId: auth.user.id,
-      source,
-      membership,
-      adminClient: auth.adminClient,
-    });
-    await persistAccountStateSnapshot({
-      userId: auth.user.id,
-      adminClient: auth.adminClient,
-      plan: persisted.plan,
-      planSource: membership.plan === 'free' ? 'default_free' : source,
-      planExpiresAt: persisted.expiresAt,
-    });
-
+    const transactionId = normalizeString(body.transactionId, 120);
+    const productId = normalizeString(body.productId, 200);
+    if (!transactionId || !productId || !planType) return jsonError(res, 400, 'Missing transactionId, productId, or planType');
+    const verified = await verifyIapMembership({ userId: auth.user.id, adminClient: auth.adminClient, transactionId, productId, planType });
     res.status(200).json({
-      success: true,
-      plan: persisted.plan,
-      isPlus: persisted.plan === 'plus',
-      expiresAt: persisted.expiresAt,
-      verificationEnvironment: membership.environment,
+      success: true, plan: verified.plan, isPlus: verified.plan === 'plus',
+      expiresAt: verified.expiresAt, verificationEnvironment: verified.environment,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Subscription operation failed';
+    if (message === 'iap_sandbox_isolated') return jsonError(res, 403, message);
     if (message === 'iap_account_mismatch') return jsonError(res, 409, message);
     if (message === 'iap_ownership_unavailable') return jsonError(res, 503, message);
     console.error('[subscription] verification_failed', { requestId, action, source });

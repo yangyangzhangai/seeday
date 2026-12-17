@@ -1,5 +1,7 @@
 # Supabase Persistence Inventory
 
+2026-12-17 · B-10 adds iap_events (environment + UUID) and iap_latest (environment + original ID). Both cascade through iap_subscription_owners when the Auth account is deleted. Only the service role can call apply_iap_event. See [migration](../scripts/iap_lifecycle.sql).
+
 Updated: 2026-03-22
 
 This file reflects the current codebase behavior, not the live Supabase schema.

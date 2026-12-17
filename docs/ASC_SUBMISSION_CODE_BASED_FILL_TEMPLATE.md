@@ -1,5 +1,7 @@
 # DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/AI_USAGE_INVENTORY.md -> docs/APP_REVIEW_ASR_NR_AUDIT_TRACKER.md
 
+2026-12-17 · B-10 · 按[会员规格第 5 节](MEMBERSHIP_SPEC.md)完成后端部署，A 分别设置生产与沙盒 V2 通知，B 验证 Apple TEST 和实际交易。不要填写 Supabase 根地址。
+
 # App Store Connect 提审填写模板（基于当前代码）
 
 Last Updated: 2026-07-31

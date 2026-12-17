@@ -1,5 +1,7 @@
 # 部署指南（Vercel Serverless）
 
+2026-12-17 · 上线前执行 [B-10 迁移和环境检查](docs/MEMBERSHIP_SPEC.md)。未完成时新版购买和恢复无法正常发放权益。
+
 ## 架构
 
 ```text

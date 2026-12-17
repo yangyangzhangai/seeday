@@ -60,7 +60,7 @@ src/
 - `api/plant-history.ts`：植物历史。
 - `/api/plant-asset-telemetry`：兼容路径，由 `vercel.json` 重写到 `api/live-input-telemetry.ts`，进入植物资产遥测分支。
 - `api/live-input-telemetry.ts`：实时输入与用户分析遥测。
-- `api/subscription.ts`：IAP 验证和归属、独立试用、Web Stripe 价格和结账。参考 [会员规格](MEMBERSHIP_SPEC.md)。
+- `api/subscription.ts`：Apple V2 通知分支（src/server/apple-notifications.ts）、IAP 验证和归属、独立试用、Web Stripe 价格和结账。参考 [会员规格](MEMBERSHIP_SPEC.md)。
 - `src/lib/membership.ts` 统一会员判断，`src/store/membershipActions.ts` 组织交易及状态刷新，`ios/App/App/SeedayIAPPlugin.swift` 负责 StoreKit。
 - `src/api/storedImage.ts` 与 `src/hooks/useStoredImage.ts` 负责私有图片读取。`src/lib/inputMetrics.ts` 保存按账号区分的本机选择。`src/store/accountSession.ts` 隔离异步结果。`src/store/feedbackActions.ts` 管理 AI 反馈。
 

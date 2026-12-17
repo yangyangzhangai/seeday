@@ -1,7 +1,7 @@
 # Seeday 会员制度现行规格
 
 > DOC-DEPS: docs/PROJECT_MAP.md -> src/store/README.md -> api/README.md
-> 2026-12-16 本地代码。线上迁移、商店地区和原生交易待验。详细复测见 [B-03、04、08、10](SEEDAY_B_CODE_AUDIT.md)。
+> 2026-12-17 本地代码。线上迁移、商店地区和原生交易待验。详细复测见 [B-03、04、08、10](SEEDAY_B_CODE_AUDIT.md)。
 
 ## 1. 谁可以用 Plus
 
@@ -13,7 +13,7 @@
 
 ## 2. 客户端限制
 
-[会员动作](../src/store/membershipActions.ts) 在购买与恢复成功后读取账号。登录期间每 30 秒及可见性变化重算本地有效性，变化后刷新。Free 偏好收口至 Van、low，批注上限 3 次/天。Plus 批注上限 9999。见 [偏好](../src/store/authPreferenceHelpers.ts)和[运行配置](../src/store/authStoreRuntimeHelpers.ts)。以下是功能界面门控，第三方 AI 另需当前版本同意。服务端单独授权的范围须逐接口验证。
+[会员动作](../src/store/membershipActions.ts) 在购买与恢复成功后读取账号。每 30 秒检查到期，进入前台和前台每五分钟刷新服务端状态。Free 偏好收口至 Van、low，批注上限 3 次/天。Plus 批注上限 9999。见 [偏好](../src/store/authPreferenceHelpers.ts)和[运行配置](../src/store/authStoreRuntimeHelpers.ts)。以下是功能界面门控，第三方 AI 另需当前版本同意。服务端单独授权的范围须逐接口验证。
 
 ## 3. 普通功能 vs 会员功能对齐表
 
@@ -46,4 +46,33 @@
 - [iOS 适配器](../src/services/payment/iap/index.ts) 合并同一账号同一交易的并发请求。服务端验单并保存结果后才请求 finish。失败保留未完成交易，登录、联网、回前台再查。手动恢复才调用 AppStore.sync。用户取消、待批准和交付失败分开。过期返回 Free 不当作恢复成功。
 - 个人设置有恢复和管理入口，删号确认页提示管理续订。取消续订在 Apple 进行。Seeday 已移除只清本地权益的 cancel 分支。删号不会停止平台扣款。
 - Web Stripe 使用 stripe_prices、stripe_checkout、stripe_finalize。服务端读取已配置的价格、校验周期，前端按币种格式化。参考 [Stripe Price](https://docs.stripe.com/api/prices/object) 和[币种规则](https://docs.stripe.com/currencies)。iOS 构建强制选择 IAP。
-- 后端写入 Auth app_metadata，同时保留兼容字段和账号状态摘要。不同交易较短的有效期不能覆盖已有更长有效期的保护只覆盖顺序处理。并发、升降级、续订、退款、撤销、宽限期和 App 关闭期间的状态变更仍需验证。未实现独立的商店通知或定时对账链路。
+- IAP 通过同一事务写入 Auth app_metadata 与账号快照，设备恢复和通知共享交易状态。
+
+## 5. B-10 订阅生命周期与上线验收
+
+2026-12-17 的实现复用 [subscription](../api/subscription.ts)，尚缺线上证据。下列地址用于部署完成后在 [App Store Connect](https://developer.apple.com/help/app-store-connect/configure-in-app-purchase-settings/enter-server-urls-for-app-store-server-notifications/) 的 App 信息中分别选择 Version 2。Supabase 项目根地址无法执行本接收逻辑。
+
+| 环境 | 服务器 URL |
+| --- | --- |
+| 生产 | `https://www.seedayapp.com/api/subscription?apple=production` |
+| 沙盒 | `https://www.seedayapp.com/api/subscription?apple=sandbox` |
+
+### B 负责的部署前置条件
+
+1. 先按[审核记录](SEEDAY_B_CODE_AUDIT.md)核对其他审核改动的迁移顺序。在隔离库执行[只读检查](../scripts/seeday_review_preflight.sql)，依次核实或安装 [账号状态](../scripts/user_account_state_schema.sql)、[原始交易归属](../scripts/iap_subscription_owners.sql)、[生命周期](../scripts/iap_lifecycle.sql)。用有权更新 auth.users 的迁移角色。复查匿名、登录角色无法调用 RPC，service_role 可以。验收后再同步生产。
+2. Vercel 服务端配置 Supabase URL、anon key、service role 和 `APPLE_IAP_ISSUER_ID`、`APPLE_IAP_KEY_ID`、`APPLE_IAP_PRIVATE_KEY`、`APPLE_IAP_BUNDLE_ID`、`APPLE_IAP_APP_ID`（ASC 中的数字 Apple ID）。确认月付年付商品与当前包一致。私钥使用 App Store Server API 凭证，和 Apple 登录分开。缺少配置或数据库函数时购买、恢复可能失败。
+3. `APPLE_IAP_SANDBOX_USERS` 只填写专用沙盒、TestFlight 和审核演示账号的 **Seeday 用户 UUID**，用逗号分隔。默认空，沙盒仅记账，客户端激活返回 403。测试账号不得混用真实订阅。沙盒交易不能覆盖已有生产交易或 Stripe 权益。测试完清理专用账号并撤下名单，移出名单不会清空已有快照。
+4. 部署相同提交后，从公网向两个地址分别 POST 空 JSON，应直接返回 400。若返回 401 仍是用户鉴权路径，3xx 需排查域名、代理和 TLS。2026-12-17 部署前探测中裸域名 308 跳回自身，www 两个地址均为 401，故 iOS 也改用 www。核对实际构建环境覆盖值，重新打包。
+
+### A 与 B 联合验收
+
+A 在 ASC 保存上表两个地址，确认通知版本。B 在安全终端注入同一应用的服务端变量，执行下列命令。脚本会实际请求 Apple 发送 TEST，并在一分钟内查询投递状态、验签。只记录环境、时间、结果、部署 SHA，勿记录私钥或原始 JWS。
+
+```sh
+npx vite-node --script src/server/apple-notification-check.ts sandbox
+npx vite-node --script src/server/apple-notification-check.ts production
+```
+
+- 两边均需看到 SUCCESS。TEST 不授予权益。还要用专用账户实测购买、关 App 后续费、关续订后保留到期前权益、到期、退款、退款撤回、撤销、扣款失败、宽限到期及恢复。逐笔对照 Apple 交易、iap_latest、Auth app_metadata 与 user_account_state，再打开 App 核对结果。试用仍有效时单独核算。
+- [验签](../src/server/apple-notifications.ts)使用 [Apple 官方库](https://github.com/apple/app-store-server-library-node) 在线校验证书和签名，按 [Apple PKI](https://www.apple.com/certificateauthority/) G3 根证书 DER 指纹固定信任锚。更换根证书前核实指纹并回归。核对应用、环境、商品、交易和续订归属。无令牌只能沿用已绑定的原始交易。事件按环境和通知 UUID 去重，同一订阅按购买时间和签名时间处理，重复或旧事件不得重复延长权益。测试跨环境重放、错签、同交易重放与旧退款晚到。
+- 状态写入失败返回 503。按[Apple 响应和补偿规则](https://developer.apple.com/documentation/appstoreservernotifications/responding-to-app-store-server-notifications)监控失败，沙盒不重试。漏单时人工查 Notification History 和 All Subscription Statuses，核对后重放 Apple 签名通知。暂无定时对账。回退时保留账表，暂停依赖新接口的发版并核对漏单，避免回退到会重新发放已退款权益的旧版本。

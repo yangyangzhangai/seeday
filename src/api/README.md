@@ -4,6 +4,8 @@
 
 # Frontend API Module
 
+The Apple V2 query branches are server-to-server only. Client purchases still use bearer authentication. Unlisted sandbox activations return 403 iap_sandbox_isolated. See [membership](../../docs/MEMBERSHIP_SPEC.md).
+
 ## Entry
 
 - `src/api/client.ts`: frontend API request facade

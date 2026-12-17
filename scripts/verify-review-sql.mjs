@@ -73,6 +73,7 @@ async function install() {
     await migration('live_input_telemetry_schema');
     await migration('setup_seeday_images_storage');
     await migration('user_account_state_schema');
+    await migration('iap_lifecycle');
     if (!pass) await db.query("update user_account_state set ai_consent_status='withdrawn' where user_id=$1", [a]);
   }
   await migration('seeday_review_preflight');
@@ -124,6 +125,45 @@ async function feedback() {
   await scalar('select count(*)::int from user_feedback', 1);
 }
 
+async function lifecycle() {
+  const user = '00000000-0000-4000-8000-000000000005';
+  await db.exec("reset role; insert into auth.users(id) values ('" + user + "')");
+  const tx = { environment: 'sandbox', original_id: 'chain', transaction_id: 'first', token: user,
+    product: 'month', type: 'SUBSCRIBED', signed: 1, purchased: 1, uuid: 'one', expires: '2099-01-01' };
+  const call = (event, field = 'result', testers = [user]) =>
+    "select apply_iap_event('" + JSON.stringify(event) + "',array[" +
+    testers.map(id => "'" + id + "'").join(',') + "]::text[])->>'" + field + "'";
+  await role('authenticated', user);
+  await denied(call(tx));
+  await denied('select * from iap_latest');
+  await denied("select record_iap_event('{}')");
+  await role('service_role');
+  await scalar(call(tx, 'result', []), 'isolated');
+  await scalar(call({ ...tx, uuid: 'two', signed: 2 }, 'plan'), 'plus');
+  tx.environment = 'production';
+  await scalar(call(tx), 'applied');
+  await scalar(call(tx), 'duplicate');
+  await scalar(call({ ...tx, token: b }), 'conflict');
+  await scalar(call({ ...tx, token: undefined, original_id: 'missing' }), 'unbound');
+  const renewal = { ...tx, purchased: 3, signed: 3, transaction_id: 'second', uuid: 'three', type: 'DID_RENEW' };
+  await scalar(call(renewal), 'applied');
+  const refund = { ...tx, signed: 4, expires: null, type: 'REFUND', uuid: 'four' };
+  await scalar(call(refund), 'stale');
+  await scalar(call({ ...renewal, signed: 5, type: 'DID_FAIL_TO_RENEW', expires: '2099-02-01', uuid: 'five' }, 'plan'), 'plus');
+  await scalar(call({ ...renewal, signed: 6, type: 'LOOKUP', uuid: undefined }), 'stale');
+  await scalar(call({ ...renewal, signed: 7, expires: null, type: 'GRACE_PERIOD_EXPIRED', uuid: 'seven' }, 'plan'), 'free');
+  await scalar(call({ ...renewal, signed: 8, uuid: 'eight' }, 'plan'), 'plus');
+  await scalar(call({ ...renewal, signed: 9, expires: null, type: 'REFUND', uuid: 'nine' }, 'plan'), 'free');
+  await scalar(call({ ...renewal, signed: 10, type: 'LOOKUP', uuid: undefined }, 'plan'), 'free');
+  await scalar(call({ ...renewal, environment: 'sandbox', signed: 11, uuid: 'eleven' }), 'isolated');
+  await db.exec('reset role');
+  await scalar("select raw_app_meta_data->>'membership_plan' from auth.users where id='" + user + "'", 'free');
+  await scalar("select plan_snapshot from user_account_state where user_id='" + user + "'", 'free');
+  await db.query('delete from auth.users where id=$1', [user]);
+  await scalar('select count(*)::int from iap_events', 0);
+  await scalar('select count(*)::int from iap_latest', 0);
+}
+
 async function subscriptions() {
   const claim = id => "select claim_iap_subscription('sandbox','order','" + id + "')";
   await role('anon');
@@ -142,7 +182,7 @@ async function subscriptions() {
 }
 
 try {
-  for (const step of [fixtures, install, accounts, photos, feedback, subscriptions]) {
+  for (const step of [fixtures, install, accounts, photos, feedback, lifecycle, subscriptions]) {
     await step();
     console.log(step.name + ' passed');
   }
