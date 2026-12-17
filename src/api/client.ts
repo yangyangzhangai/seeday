@@ -5,6 +5,8 @@
  * 所有 AI 请求都通过服务端中转，API Key 不会暴露在前端
  */
 
+import { inputMetricsAllowed } from '../lib/inputMetrics';
+import { captureAccountSession } from '../store/accountSession';
 import { normalizeAiCompanionMode, type AiCompanionMode } from '../lib/aiCompanion';
 import { hasCurrentAiConsent, requestAiConsentReview } from '../lib/aiConsent';
 import { getSupabaseSession } from '../lib/supabase-utils';
@@ -104,7 +106,7 @@ export function isMembershipRequiredError(error: unknown): boolean {
 }
 
 type ApiLang = 'zh' | 'en' | 'it';
-type SubscriptionAction = 'activate' | 'restore' | 'cancel';
+type SubscriptionAction = 'activate' | 'restore';
 type SubscriptionSource = 'iap' | 'stripe';
 type SubscriptionPlanType = 'monthly' | 'annual';
 
@@ -116,17 +118,8 @@ function createApiRequestId(path: string): string {
   return `${normalized}-${Date.now().toString(36)}-${apiRequestSeq}`;
 }
 
-function previewApiText(value: unknown, maxLength: number = 160): string {
-  if (typeof value !== 'string') return '[non-string]';
-  const compact = value.replace(/\s+/g, ' ').trim();
-  if (!compact) return '[empty]';
-  if (compact.length <= maxLength) return compact;
-  const head = compact.slice(0, Math.floor(maxLength / 2));
-  const tail = compact.slice(-Math.floor(maxLength / 2));
-  return `${head} ... ${tail}`;
-}
-
 function logApiDebug(step: string, payload: Record<string, unknown>): void {
+  if (!import.meta.env.DEV) return;
   logDiagnostic(step.endsWith('.error') ? 'warn' : 'info', `api.${step}`, payload);
 }
 
@@ -261,7 +254,6 @@ async function postJson<TReq, TRes>(path: string, body: TReq, init?: RequestInit
       elapsedMs,
       traceId,
       error: message,
-      responsePreview: previewApiText(responseText),
     });
     const detailedMessage = formatUserFacingDiagnostic(`Vercel API ${path}`, message, {
       status: response.status,
@@ -371,7 +363,6 @@ async function getJson<TRes>(path: string, init?: RequestInit): Promise<TRes> {
       status: response.status,
       elapsedMs,
       error: message,
-      responsePreview: previewApiText(responseText),
     });
     const detailedMessage = formatUserFacingDiagnostic(`Vercel API ${path}`, message, {
       status: response.status,
@@ -417,13 +408,23 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 }
 
 async function postAiJson<TReq, TRes>(path: string, body: TReq): Promise<TRes> {
-  const { accountState } = useAuthStore.getState();
-  if (!hasCurrentAiConsent(accountState)) {
-    throw createAiConsentRequiredError(path);
-  }
-  const headers = await getAuthHeaders();
-  if (!headers.Authorization) throw createUnauthorizedApiError(path);
+  const { headers, allowed } = await aiRequestContext(path);
+  if (!allowed) throw createAiConsentRequiredError(path);
   return postJson<TReq, TRes>(path, body, { headers });
+}
+
+async function aiRequestContext(path: string) {
+  const state = useAuthStore.getState();
+  const current = captureAccountSession(state.user?.id);
+  const session = await getSupabaseSession();
+  const latest = useAuthStore.getState();
+  if (!session?.access_token || !current(session.user.id) || !current(latest.user?.id)) {
+    throw createUnauthorizedApiError(path);
+  }
+  return {
+    headers: { Authorization: `Bearer ${session.access_token}` },
+    allowed: hasCurrentAiConsent(state.accountState) && hasCurrentAiConsent(latest.accountState),
+  };
 }
 
 interface SubscriptionRequest {
@@ -448,12 +449,19 @@ interface StripeCheckoutResponse {
   checkoutUrl: string;
 }
 
-export async function callSubscriptionAPI(request: SubscriptionRequest): Promise<SubscriptionResponse> {
-  const headers = await getAuthHeaders();
-  if (!headers.Authorization) {
-    throw createUnauthorizedApiError('/subscription');
-  }
+export async function callSubscriptionAPI(request: SubscriptionRequest, expectedUserId: string): Promise<SubscriptionResponse> {
+  const session = await getSupabaseSession();
+  if (!session?.access_token || session.user.id !== expectedUserId) throw createUnauthorizedApiError('/subscription');
+  const headers = { Authorization: `Bearer ${session.access_token}` };
   return postJson<SubscriptionRequest, SubscriptionResponse>('/subscription', request, { headers });
+}
+
+export async function callStripePricesAPI() {
+  const headers = await getAuthHeaders();
+  if (!headers.Authorization) throw createUnauthorizedApiError('/subscription');
+  const request = { action: 'stripe_prices', source: 'stripe' } as const;
+  type Price = { id: SubscriptionPlanType; currency: string; amount: number };
+  return postJson<typeof request, { plans: Price[] }>('/subscription', request, { headers });
 }
 
 export async function callStripeCheckoutAPI(planType: SubscriptionPlanType): Promise<StripeCheckoutResponse> {
@@ -544,25 +552,21 @@ export async function callExtractProfileAPI(request: ExtractProfileRequest): Pro
 export async function callAnnotationAPI(request: AnnotationRequest): Promise<AnnotationResponse> {
   const { aiMode, aiModeEnabled } = useAuthStore.getState().preferences;
   const resolvedAiMode = request.aiMode ?? (aiModeEnabled ? normalizeAiCompanionMode(aiMode) : undefined);
-  const debugPrompts = request.debugPrompts ?? import.meta.env.DEV;
   logApiDebug('annotation.request', {
     eventType: request.eventType,
     aiModeEnabled,
     requestedAiMode: request.aiMode,
     resolvedAiMode: resolvedAiMode ?? 'off',
-    debugPrompts,
   });
 
   const response = await postAiJson<AnnotationRequest, AnnotationResponse>('/annotation', {
     ...request,
     aiMode: resolvedAiMode,
-    debugPrompts,
   });
 
   logApiDebug('annotation.response', {
     eventType: request.eventType,
     source: response.source ?? 'unknown',
-    debugAiMode: response.debugAiMode ?? resolvedAiMode ?? 'fallback',
   });
 
   return response;
@@ -697,8 +701,9 @@ export async function callMagicPenParseAPI(
 }
 
 export async function callPlantGenerateAPI(request: PlantGenerateRequest): Promise<PlantGenerateResponse> {
-  const headers = await getAuthHeaders();
-  return postJson<PlantGenerateRequest, PlantGenerateResponse>('/plant-generate', request, { headers });
+  const { headers, allowed } = await aiRequestContext('/plant-generate');
+  return postJson<PlantGenerateRequest, PlantGenerateResponse>('/plant-generate',
+    { ...request, allowAi: allowed && request.allowAi !== false }, { headers });
 }
 
 export async function callPlantHistoryAPI(startDate: string, endDate: string): Promise<PlantHistoryResponse> {
@@ -720,16 +725,33 @@ export async function callPlantAssetTelemetryAPI(
 export async function callLiveInputTelemetryIngestAPI(
   request: LiveInputTelemetryIngestRequest,
 ): Promise<LiveInputTelemetryIngestResponse> {
-  const headers = await getAuthHeaders();
-  if (!headers.Authorization) {
-    return { success: false, skipped: true };
-  }
+  const id = useAuthStore.getState().user?.id;
+  const skip = { success: true, skipped: true };
+  if (!inputMetricsAllowed(id)) return skip;
+  const session = await getSupabaseSession();
+  if (!session || session.user.id !== id || useAuthStore.getState().user?.id !== id || !inputMetricsAllowed(id)) return skip;
+  return postJson('/live-input-telemetry', { ...request, metricsOptIn: true },
+    { headers: { Authorization: `Bearer ${session.access_token}` } });
+}
 
-  return postJson<LiveInputTelemetryIngestRequest, LiveInputTelemetryIngestResponse>(
-    '/live-input-telemetry',
-    request,
-    { headers },
-  );
+export interface FeedbackRow {
+  id: string;
+  email: string | null;
+  subject: string;
+  issue_type: string;
+  description: string;
+  created_at: string;
+}
+
+export async function callFeedbackDashboardAPI(expectedUserId: string) {
+  const session = await getSupabaseSession();
+  const path = '/live-input-telemetry?module=feedback';
+  if (!session?.access_token || session.user.id !== expectedUserId) throw createUnauthorizedApiError(path);
+  const response = await getJson<{ rows: FeedbackRow[] }>(path, {
+    headers: { Authorization: 'Bearer ' + session.access_token },
+    cache: 'no-store',
+  });
+  return response.rows;
 }
 
 export async function callLiveInputTelemetryDashboardAPI(
@@ -814,10 +836,15 @@ interface DeleteAccountRequest {
 }
 
 export async function callDeleteAccountAPI(
-  request: DeleteAccountRequest = {},
+  request: DeleteAccountRequest,
+  expectedUserId: string,
 ): Promise<void> {
-  const headers = await getAuthHeaders();
-  if (!headers.Authorization) throw createUnauthorizedApiError('/delete-account');
+  const current = captureAccountSession(expectedUserId);
+  const session = await getSupabaseSession();
+  if (!session?.access_token || !current(session.user.id) || !current(useAuthStore.getState().user?.id)) {
+    throw createUnauthorizedApiError('/delete-account');
+  }
+  const headers = { Authorization: `Bearer ${session.access_token}` };
   await postJson<DeleteAccountRequest, { ok: boolean }>('/delete-account', request, { headers });
 }
 
@@ -838,14 +865,14 @@ interface TodoDecomposeResponse {
   steps: DecomposeStep[];
   parseStatus?: 'ok' | 'parse_failed';
   model?: string;
-  provider?: 'gemini' | 'deepseek';
+  provider?: 'deepseek';
 }
 
 export interface TodoDecomposeResult {
   steps: DecomposeStep[];
   parseStatus: 'ok' | 'parse_failed';
   model: string;
-  provider: 'gemini' | 'deepseek';
+  provider: 'deepseek';
 }
 
 /**
@@ -860,6 +887,6 @@ export async function callTodoDecomposeAPI(title: string, lang: 'zh' | 'en' | 'i
     steps: data.steps ?? [],
     parseStatus: data.parseStatus === 'parse_failed' ? 'parse_failed' : 'ok',
     model: (data.model || 'unknown').trim() || 'unknown',
-    provider: data.provider === 'deepseek' ? 'deepseek' : 'gemini',
+    provider: 'deepseek',
   };
 }

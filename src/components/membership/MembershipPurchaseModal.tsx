@@ -5,7 +5,6 @@ import {
   Crown,
   Check,
   Rocket,
-  History,
   Zap,
   Sparkles,
   Brain,
@@ -16,29 +15,22 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useAuthStore } from '../../store/useAuthStore';
-import {
-  getMembershipPopularPlanId,
-  isEligibleForMembershipTrial,
-  type MembershipPopularPlanId,
-} from '../../features/profile/membershipTrialEligibility';
+import { listPlans, canRestorePurchase } from '../../store/membershipActions';
+import { TermsPanel } from '../../features/profile/components/TermsPanel';
+import { PrivacyPolicyPanel } from '../../features/profile/components/PrivacyPolicyPanel';
+
+type PlanId = 'monthly' | 'yearly';
 
 const PLANS = [
   {
     id: 'monthly',
     nameKey: 'membership_purchase_plan_monthly_name',
-    price: '7.99',
     periodKey: 'membership_purchase_plan_period_month',
-    descKey: 'membership_purchase_plan_monthly_desc',
-    tagKey: '',
   },
   {
     id: 'yearly',
     nameKey: 'membership_purchase_plan_yearly_name',
-    price: '99.99',
     periodKey: 'membership_purchase_plan_period_year',
-    descKey: 'membership_purchase_plan_yearly_desc',
-    tagKey: 'membership_purchase_plan_yearly_tag',
   },
 ] as const;
 
@@ -73,11 +65,6 @@ const PRO_FEATURES = [
     labelKey: 'membership_purchase_feat_memory_title',
     descKey: 'membership_purchase_feat_memory_desc',
   },
-  {
-    icon: <History size={18} />,
-    labelKey: 'membership_purchase_feat_yearly_title',
-    descKey: 'membership_purchase_feat_yearly_desc',
-  },
 ];
 
 interface MembershipPurchaseModalProps {
@@ -85,28 +72,38 @@ interface MembershipPurchaseModalProps {
   onClose: () => void;
   onPurchase?: (planId: 'monthly' | 'yearly') => void | Promise<void>;
   ctaLabel?: string;
+  busy?: boolean;
+  onRestore?: () => void;
   disableInitialAnimation?: boolean;
-  initialPlanId?: MembershipPopularPlanId;
+  initialPlanId?: PlanId;
 }
 
 export function MembershipPurchaseModal({
   isOpen = true,
   onClose,
   onPurchase,
-  ctaLabel,
+  ctaLabel, busy, onRestore,
   disableInitialAnimation = false,
   initialPlanId,
 }: MembershipPurchaseModalProps) {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { user, isPlus } = useAuthStore((state) => ({
-    user: state.user,
-    isPlus: state.isPlus,
-  }));
-  const trialEligible = isEligibleForMembershipTrial(user, isPlus);
-  const popularPlanId = getMembershipPopularPlanId(user, isPlus);
-  const preferredPlanId = initialPlanId ?? popularPlanId;
-  const [selectedPlan, setSelectedPlan] = useState<MembershipPopularPlanId>(preferredPlanId);
+  const [sheet, setSheet] = useState<'privacy' | 'terms' | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [prices, setPrices] = useState<Partial<Record<PlanId, string>> | null>(null);
+  const preferredPlanId = initialPlanId ?? 'monthly';
+  useEffect(() => {
+    if (!isOpen) return;
+    let live = true;
+    setPrices(null);
+    void listPlans().then(plans => {
+      const labels: Partial<Record<PlanId, string>> = {};
+      for (const plan of plans) labels[plan.id === 'annual' ? 'yearly' : 'monthly'] = plan.priceLabel;
+      if (live) setPrices(labels);
+    }).catch(() => { if (live) setPrices({}); });
+    return () => { live = false; };
+  }, [isOpen, attempt]);
+  const [selectedPlan, setSelectedPlan] = useState<PlanId>(preferredPlanId);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -119,11 +116,11 @@ export function MembershipPurchaseModal({
       return;
     }
     onClose();
-    if (window.location.pathname !== '/upgrade') {
-      navigate('/upgrade');
-    }
+    navigate('/upgrade', { state: { initialPlanId: selectedPlan } });
   };
 
+  if (sheet === 'privacy') return <PrivacyPolicyPanel onClose={() => setSheet(null)} />;
+  if (sheet === 'terms') return <TermsPanel onClose={() => setSheet(null)} />;
   return (
     <AnimatePresence initial={!disableInitialAnimation}>
       {isOpen ? (
@@ -185,10 +182,11 @@ export function MembershipPurchaseModal({
               <div className="grid gap-3">
                 {PLANS.map((plan) => {
                   const isSelected = selectedPlan === plan.id;
-                  const isTrialPlan = trialEligible && plan.id === 'monthly';
+                  const price = prices?.[plan.id];
                   return (
                     <motion.button
                       key={plan.id}
+                      disabled={!price || busy}
                       whileTap={{ scale: 0.98 }}
                       onClick={() => setSelectedPlan(plan.id)}
                       className={`group relative w-full overflow-hidden rounded-3xl border-2 p-4 text-left transition-all duration-300 ${
@@ -221,61 +219,16 @@ export function MembershipPurchaseModal({
                                   isSelected ? 'text-purple-700 dark:text-purple-300' : 'text-zinc-800 dark:text-zinc-200'
                                 }`}
                               >
-                                {isTrialPlan ? t('membership_purchase_trial_name') : t(plan.nameKey)}
+                                {t(plan.nameKey)}
                               </span>
-                              {plan.tagKey ? (
-                                <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-purple-600 dark:bg-purple-900/50">
-                                  {t(plan.tagKey)}
-                                </span>
-                              ) : null}
                             </div>
-                            <p className="mt-0.5 text-xs font-medium text-zinc-400">
-                              {isTrialPlan ? t('membership_purchase_trial_desc') : t(plan.descKey)}
-                            </p>
                           </div>
                         </div>
-
                         <div className="text-right">
-                          {isTrialPlan ? (
-                            <>
-                              <div className="mb-0.5 flex items-baseline justify-end gap-1">
-                                <span className="text-[10px] font-semibold text-zinc-400 line-through">$7.99</span>
-                              </div>
-                              <div className="flex items-baseline justify-end gap-0.5">
-                                <span className="text-[10px] font-bold text-zinc-400">$</span>
-                                <span
-                                  className={`text-2xl font-black ${
-                                    isSelected ? 'text-purple-600 dark:text-purple-400' : 'text-zinc-900 dark:text-zinc-100'
-                                  }`}
-                                >
-                                  0
-                                </span>
-                              </div>
-                              <p className="text-[10px] font-bold text-zinc-400">/{t('membership_purchase_trial_period')}</p>
-                            </>
-                          ) : (
-                            <>
-                              <div className="flex items-baseline justify-end gap-0.5">
-                                <span className="text-[10px] font-bold text-zinc-400">$</span>
-                                <span
-                                  className={`text-2xl font-black ${
-                                    isSelected ? 'text-purple-600 dark:text-purple-400' : 'text-zinc-900 dark:text-zinc-100'
-                                  }`}
-                                >
-                                  {plan.price}
-                                </span>
-                              </div>
-                              <p className="text-[10px] font-bold text-zinc-400">/{t(plan.periodKey)}</p>
-                            </>
-                          )}
+                          <strong>{price || (prices ? t('upgrade_price_unavailable') : '…')}</strong>
+                          <p className="text-xs">/{t(plan.periodKey)}</p>
                         </div>
                       </div>
-
-                      {popularPlanId === plan.id ? (
-                        <div className="absolute right-0 top-0 rounded-bl-xl bg-purple-500 px-3 py-1 text-[9px] font-black uppercase tracking-tighter text-white">
-                          {t('membership_purchase_popular_badge')}
-                        </div>
-                       ) : null}
                     </motion.button>
                   );
                 })}
@@ -315,6 +268,7 @@ export function MembershipPurchaseModal({
               <motion.button
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
+                disabled={busy || !prices?.[selectedPlan]}
                 onClick={handlePurchase}
                 className="flex w-full items-center justify-center gap-3 rounded-3xl bg-zinc-900 py-4 text-base font-black text-white shadow-xl shadow-zinc-900/10 transition-transform dark:bg-white dark:text-zinc-900"
               >
@@ -322,13 +276,18 @@ export function MembershipPurchaseModal({
                 {ctaLabel ?? t('membership_purchase_cta')}
               </motion.button>
 
-              <div className="mt-4 flex items-center justify-center gap-4">
-                <span className="flex items-center gap-1 text-[10px] text-zinc-400">
-                  <Check size={12} /> {t('membership_purchase_footer_cancel_anytime')}
-                </span>
-                <span className="flex items-center gap-1 text-[10px] text-zinc-400">
-                  <Check size={12} /> {t('membership_purchase_footer_secure_pay')}
-                </span>
+              {prices && !prices[selectedPlan] && (
+                <button className="py-2 underline" onClick={() => setAttempt(x => x + 1)}>{t('retry')}</button>
+              )}
+              <p className="mt-2 text-center text-xs">{t('upgrade_renewal')}</p>
+              <div className="flex flex-wrap justify-center gap-x-4 text-xs underline">
+                {onRestore && canRestorePurchase() && (
+                  <button className="min-h-11" disabled={busy} onClick={onRestore}>{t('upgrade_restore_button')}</button>
+                )}
+                <button className="min-h-11" onClick={() => setSheet('privacy')}>{t('profile_privacy')}</button>
+                <button className="min-h-11" onClick={() => setSheet('terms')}>{t('upgrade_terms')}</button>
+                {canRestorePurchase() && <a className="flex min-h-11 items-center" href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+                  target="_blank" rel="noopener noreferrer">{t('upgrade_apple_eula')}</a>}
               </div>
             </div>
           </motion.div>

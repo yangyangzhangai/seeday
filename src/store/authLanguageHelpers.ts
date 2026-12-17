@@ -64,7 +64,7 @@ export async function ensureCloudLanguageMetadata(user: any | null): Promise<any
   }
 
   const fallbackLanguage = normalizeUiLanguage(i18n.language);
-  const { user: updatedUser, error } = await patchUserMetadata({ i18nextLng: fallbackLanguage });
+  const { user: updatedUser, error } = await patchUserMetadata({ i18nextLng: fallbackLanguage }, user.id);
 
   if (error || !updatedUser) {
     return user;

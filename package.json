@@ -24,6 +24,7 @@
     "prepare": "node ./scripts/install-hooks.mjs"
   },
   "dependencies": {
+    "@apple/app-store-server-library": "^3.1.0",
     "@capacitor-community/apple-sign-in": "^7.1.0",
     "@capacitor/app": "^7.0.0",
     "@capacitor/camera": "^7.0.5",
@@ -48,7 +49,6 @@
     "i18next": "^23.10.1",
     "i18next-browser-languagedetector": "^7.2.0",
     "lucide-react": "^0.533.0",
-    "openai": "^5.7.0",
     "react": "^18.3.1",
     "react-calendar": "^6.0.0",
     "react-dom": "^18.3.1",

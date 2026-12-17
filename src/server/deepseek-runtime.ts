@@ -1,5 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/AI_USAGE_INVENTORY.md -> api/README.md
-import OpenAI from 'openai';
+
 
 export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com/v1';
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
@@ -32,16 +32,28 @@ export function resolveDeepSeekRuntime(overrides: DeepSeekRuntimeOverrides = {})
   };
 }
 
-export function createDeepSeekClient(runtime: {
-  apiKey: string;
-  baseURL: string;
-}): OpenAI {
-  return new OpenAI({
-    apiKey: runtime.apiKey,
-    baseURL: runtime.baseURL,
-  });
-}
-
 export function getDeepSeekChatCompletionsUrl(baseURL: string): string {
   return `${baseURL.replace(/\/+$/, '')}/chat/completions`;
 }
+
+interface Completion {
+  id?: string;
+  usage?: unknown;
+  choices: { message: { content?: string }; finish_reason?: string }[];
+}
+
+export function createDeepSeekClient(runtime: { apiKey: string; baseURL: string }) {
+  async function create(body: Record<string, unknown>): Promise<Completion> {
+    const url = new URL(getDeepSeekChatCompletionsUrl(runtime.baseURL));
+    if (url.origin !== 'https://api.deepseek.com' || !runtime.apiKey) throw new Error('invalid_deepseek_config');
+    const response = await fetch(url.href, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25000),
+      headers: { Authorization: 'Bearer ' + runtime.apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error('deepseek_http_' + response.status);
+    return response.json() as Promise<Completion>;
+  }
+  return { chat: { completions: { create } } };
+}
+export type DeepSeekClient = ReturnType<typeof createDeepSeekClient>;

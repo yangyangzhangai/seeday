@@ -67,13 +67,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       success: true,
       profile,
     });
-  } catch (error) {
-    jsonError(
-      res,
-      500,
-      'Profile extraction failed',
-      undefined,
-      error instanceof Error ? error.message : 'Unknown error',
-    );
+  } catch {
+    jsonError(res, 500, 'Profile extraction failed');
   }
 }

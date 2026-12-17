@@ -362,7 +362,7 @@ export async function sendAutoRecognizedInputFlow(
     sendMood,
     options,
   );
-  emitLiveInputClassificationTelemetry(content, classification, messageId);
+  emitLiveInputClassificationTelemetry(content.trim().length, classification);
 
   return {
     classification,

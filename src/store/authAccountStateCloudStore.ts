@@ -78,14 +78,6 @@ function buildAccountStateRow(userId: string, patch: Partial<UserAccountState>):
   if ('onboardingStartedAt' in patch) row.onboarding_started_at = patch.onboardingStartedAt ?? null;
   if ('onboardingUpdatedAt' in patch) row.onboarding_updated_at = patch.onboardingUpdatedAt ?? null;
   if ('onboardingReentryAllowed' in patch) row.onboarding_reentry_allowed = patch.onboardingReentryAllowed;
-  if ('planSnapshot' in patch) row.plan_snapshot = patch.planSnapshot;
-  if ('planSource' in patch) row.plan_source = patch.planSource ?? null;
-  if ('planExpiresAt' in patch) row.plan_expires_at = patch.planExpiresAt ?? null;
-  if ('trialStartedAt' in patch) row.trial_started_at = patch.trialStartedAt ?? null;
-  if ('trialEndsAt' in patch) row.trial_ends_at = patch.trialEndsAt ?? null;
-  if ('deletionStatus' in patch) row.deletion_status = patch.deletionStatus;
-  if ('deletionRequestedAt' in patch) row.deletion_requested_at = patch.deletionRequestedAt ?? null;
-  if ('deletionEffectiveAt' in patch) row.deletion_effective_at = patch.deletionEffectiveAt ?? null;
   if ('aiConsentStatus' in patch) row.ai_consent_status = patch.aiConsentStatus;
   if ('aiConsentVersion' in patch) row.ai_consent_version = patch.aiConsentVersion ?? null;
   if ('aiConsentGrantedAt' in patch) row.ai_consent_granted_at = patch.aiConsentGrantedAt ?? null;
@@ -145,9 +137,24 @@ export async function fetchCloudUserAccountState(userId: string): Promise<UserAc
   }
 }
 
-export async function upsertCloudUserAccountState(userId: string, patch: Partial<UserAccountState>): Promise<void> {
+const writes = new Map<string, Promise<void>>();
+
+export function upsertCloudUserAccountState(
+  userId: string, patch: Partial<UserAccountState>, explicitConsent = false,
+): Promise<void> {
+  const previous = writes.get(userId) ?? Promise.resolve();
+  const write = previous.catch(() => {}).then(() => writeState(userId, patch, explicitConsent));
+  writes.set(userId, write);
+  return write.finally(() => { if (writes.get(userId) === write) writes.delete(userId); });
+}
+
+async function writeState(userId: string, patch: Partial<UserAccountState>, explicitConsent: boolean) {
   const startedAt = Date.now();
   const row = buildAccountStateRow(userId, patch);
+  // Routine profile writes must never re-grant consent from an old snapshot.
+  if (!explicitConsent) {
+    for (const key of Object.keys(row)) if (key.startsWith('ai_consent_')) delete row[key];
+  }
   const { error } = await supabase
     .from('user_account_state')
     .upsert(row, { onConflict: 'user_id' });
@@ -180,7 +187,9 @@ export async function flushPendingAccountStateWriteToCloud(userId: string): Prom
     ...pendingState,
     updatedAt: new Date().toISOString(),
   };
-  await upsertCloudUserAccountState(userId, stateToSave);
+  const denied = ['withdrawn', 'declined'].includes(stateToSave.aiConsentStatus);
+  await upsertCloudUserAccountState(userId, stateToSave, denied);
+  if (getPendingAccountStateWrite(userId)?.updatedAt !== pendingState.updatedAt) return null;
   clearPendingAccountStateWrite(userId);
-  return stateToSave;
+  return denied ? stateToSave : fetchCloudUserAccountState(userId);
 }

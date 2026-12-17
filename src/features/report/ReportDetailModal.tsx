@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { openAiReport } from '../../store/feedbackActions';
 import { useTranslation } from 'react-i18next';
 import { endOfDay, format, isSameDay, startOfDay } from 'date-fns';
 import { enUS, it as itLocale, zhCN } from 'date-fns/locale';
@@ -803,6 +804,10 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
                             </button>
                           </div>
                         </div>
+                      )}
+                      {selectedReport.aiAnalysis && !shouldShowUpgradeMask && (
+                        <button type="button" className="mt-2 text-xs underline"
+                          onClick={() => openAiReport('diary', selectedReport.id)}>{t('feedback_type_ai')}</button>
                       )}
                     </div>
                   </div>

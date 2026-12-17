@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import diaryHandler from '../../api/diary';
 import profileHandler from '../../api/extract-profile';
 import classifyHandler from '../../api/classify';
+import { decomposeTodoWithAI } from './todo-decompose-service';
 import { generatePlantDiaryWithFallback } from './plant-diary-service';
 
 vi.mock('./ai-consent.js', () => ({
@@ -12,7 +13,7 @@ vi.mock('./ai-consent.js', () => ({
 }));
 vi.mock('./supabase-request-auth.js', () => ({
   requireSupabaseRequestAuth: vi.fn().mockResolvedValue({
-    user: { id: 'test-user', app_metadata: { membership_plan: 'plus' } },
+    user: { id: 'test-user', app_metadata: { membership_plan: 'plus', membership_expires_at: new Date(Date.now() + 60_000).toISOString() } },
   }),
 }));
 
@@ -44,20 +45,18 @@ function expectDeepSeek(model: string, maxTokens: number, temperature: number) {
 }
 
 beforeEach(() => {
-  vi.stubEnv('AI_PROVIDER_MODE', 'deepseek');
   vi.stubEnv('DEEPSEEK_API_KEY', 'test-deepseek-key');
   vi.stubEnv('DEEPSEEK_BASE_URL', 'https://api.deepseek.com/v1');
   vi.stubEnv('DEEPSEEK_PRO_MODEL', '');
   vi.stubEnv('DEEPSEEK_FLASH_MODEL', '');
-  vi.stubEnv('OPENAI_API_KEY', '');
   vi.stubEnv('PROFILE_EXTRACT_MODEL', '');
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-describe('AI wire requests using the real SDK and mocked transport', () => {
-  it.each(['zh', 'en', 'it'])('sends full %s diaries to Pro without an OpenAI key', async (lang) => {
+describe('AI wire requests using the DeepSeek request client and mocked transport', () => {
+  it.each(['zh', 'en', 'it'])('sends full %s diaries to Pro', async (lang) => {
     fetchMock.mockResolvedValueOnce(providerReply(lang === 'zh'
       ? '今天认真读了书，也给自己留下了休息的时间。' : 'A complete day, with room for rest.'));
     const res = await invoke(diaryHandler, { structuredData: 'Reading: 30 minutes', lang });
@@ -72,6 +71,13 @@ describe('AI wire requests using the real SDK and mocked transport', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(requestBody(1)).toMatchObject({ model: 'deepseek-v4-pro', thinking: { type: 'disabled' },
       temperature: 1.0, max_tokens: 1600 });
+  });
+
+  it('does not expose provider error text for todo breakdown', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('private provider response', { status: 503 }));
+    await expect(decomposeTodoWithAI({ title: 'private task', lang: 'en' }))
+      .rejects.toThrow(/^DeepSeek todo decompose failed: 503$/);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it('sends short insights to Flash', async () => {
@@ -103,17 +109,6 @@ describe('AI wire requests using the real SDK and mocked transport', () => {
       availablePlants: [{ id: 'tap_early_0001', nameCN: '虞美人', nameEN: 'Corn Poppy', nameIT: 'Papavero', stage: 'early' }] });
     expect(result.diaryStatus).toBe('ready');
     expectDeepSeek('deepseek-flash', 256, 1.0);
-  });
-
-  it('restores legacy OpenAI requests with store:false and no DeepSeek parameter', async () => {
-    vi.stubEnv('AI_PROVIDER_MODE', 'legacy');
-    vi.stubEnv('OPENAI_API_KEY', 'test-openai-key');
-    vi.stubEnv('OPENAI_BASE_URL', 'https://api.openai.com/v1');
-    fetchMock.mockResolvedValueOnce(providerReply('You found a moment of calm.'));
-    await invoke(diaryHandler, { structuredData: 'Reading', lang: 'en' });
-    expect(String(fetchMock.mock.calls[0][0])).toBe('https://api.openai.com/v1/chat/completions');
-    expect(requestBody()).toMatchObject({ model: 'gpt-4o', store: false, max_tokens: 900 });
-    expect(requestBody()).not.toHaveProperty('thinking');
   });
 
   it('does not send diary teaser data to any provider', async () => {

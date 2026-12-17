@@ -4,11 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { CheckCircle2 } from 'lucide-react';
 import { InfoSheetPanel } from './InfoSheetPanel';
 import { useAuthStore } from '../../../store/useAuthStore';
-import { submitFeedback } from '../../../services/feedback/submitFeedback';
+import { sendFeedback, closeAiReport, useAiReport } from '../../../store/feedbackActions';
 import { APP_PROFILE_JELLY_BUTTON_STYLE } from '../../../lib/modalTheme';
 import { AppSelectMenu } from '../../../components/AppSelectMenu';
 
 const ISSUE_TYPES = [
+  'feedback_type_ai',
   'feedback_type_bug',
   'feedback_type_account',
   'feedback_type_subscription',
@@ -18,39 +19,53 @@ const ISSUE_TYPES = [
 ] as const;
 
 interface Props {
+  record?: string;
   onClose: () => void;
 }
 
-export const FeedbackPanel: React.FC<Props> = ({ onClose }) => {
+export function AiReportSheet() {
+  const owner = useAuthStore(s => s.user?.id);
+  const report = useAiReport();
+  React.useEffect(() => { if (report.owner !== owner) closeAiReport(); }, [owner, report.owner]);
+  if (!report.record || owner !== report.owner) return null;
+  return <div className="fixed inset-0 z-[500]">
+    <FeedbackPanel key={report.record} record={report.record} onClose={closeAiReport} />
+  </div>;
+}
+
+export const FeedbackPanel: React.FC<Props> = ({ onClose, record }) => {
   const { t } = useTranslation();
   const user = useAuthStore(s => s.user);
 
-  const [email, setEmail] = useState(user?.email ?? '');
-  const [subject, setSubject] = useState('');
-  const [issueType, setIssueType] = useState('');
+  const [email, setEmail] = useState('');
+  const [subject, setSubject] = useState(record ? t('feedback_type_ai') : '');
+  const [issueType, setIssueType] = useState(record ? 'feedback_type_ai' : '');
   const [desc, setDesc] = useState('');
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
+  const [failed, setFailed] = useState(false);
+  const badEmail = Boolean(email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()));
   const handleSubmit = async () => {
-    if (!email.trim() || !subject.trim() || !issueType || !desc.trim()) {
+    setFailed(false);
+    if (badEmail || !subject.trim() || !issueType || !desc.trim()) {
       setError(true);
       return;
     }
     setError(false);
     setLoading(true);
     try {
-      await submitFeedback({
+      await sendFeedback({
         userId: user?.id ?? '',
         email: email.trim(),
         subject: subject.trim(),
         issueType,
-        description: desc.trim(),
+        description: record ? '[' + record + '] ' + desc.trim() : desc.trim(),
       });
       setSubmitted(true);
     } catch {
-      setError(true);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -78,17 +93,17 @@ export const FeedbackPanel: React.FC<Props> = ({ onClose }) => {
 
   return (
     <InfoSheetPanel title={t('feedback_sheet_title')} onClose={onClose}>
-      <p className="app-body mb-5 leading-relaxed text-slate-500">{t('feedback_intro')}</p>
+      <p className="app-body mb-5 leading-relaxed text-slate-500">{t(record ? 'feedback_ai_notice' : 'feedback_intro')}</p>
 
       <div className="space-y-4">
         {/* Email */}
-        <Field label={t('feedback_email_label')} required>
+        <Field label={t('feedback_email_label')}>
           <input
             type="email"
             value={email}
             onChange={e => setEmail(e.target.value)}
             placeholder={t('feedback_email_placeholder')}
-            className={inputCls(error && !email.trim())}
+            className={inputCls(error && badEmail)}
           />
         </Field>
 
@@ -127,8 +142,8 @@ export const FeedbackPanel: React.FC<Props> = ({ onClose }) => {
         </Field>
 
         {/* Error hint */}
-        {error && (
-          <p className="app-caption text-red-500">{t('feedback_required')}</p>
+        {(error || failed) && (
+          <p className="app-caption text-red-500">{t(failed ? 'feedback_failed' : 'feedback_required')}</p>
         )}
 
         {/* Submit */}

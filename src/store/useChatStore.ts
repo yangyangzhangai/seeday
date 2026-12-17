@@ -583,10 +583,9 @@ export const useChatStore = create<ChatState>()(
         if (originalMessage) {
           recordLiveInputCorrection(originalMessage.isMood ? 'mood' : 'activity', nextKind);
           emitLiveInputCorrectionTelemetry({
-            rawInput: originalMessage.content,
+            inputLength: originalMessage.content.trim().length,
             fromKind: originalMessage.isMood ? 'mood' : 'activity',
             toKind: nextKind,
-            messageId,
           });
         }
 
@@ -769,9 +768,8 @@ export const useChatStore = create<ChatState>()(
         const habits = activeBottles.filter(b => b.type === 'habit').map(b => ({ id: b.id, name: b.name }));
         const goals = activeBottles.filter(b => b.type === 'goal').map(b => ({ id: b.id, name: b.name }));
         const isPlus = useAuthStore.getState().isPlus;
-        const trackMembership = (payload: Omit<Parameters<typeof emitMembershipClassificationTelemetry>[0], 'rawInput' | 'messageId' | 'userPlan'>) => emitMembershipClassificationTelemetry({
-          rawInput: target.content,
-          messageId: id,
+        const trackMembership = (payload: Omit<Parameters<typeof emitMembershipClassificationTelemetry>[0], 'inputLength' | 'userPlan'>) => emitMembershipClassificationTelemetry({
+          inputLength: target.content.trim().length,
           userPlan: isPlus ? 'plus' : 'free',
           ...payload,
         });

@@ -82,7 +82,7 @@ Owner: current working session
 ### 6.1 当前风险状态（以台账为准）
 
 - 已修复：`R-ASR-004`（`forceOnboarding` 覆盖逻辑移除）、`R-ASR-005`（`isInspectable` 仅 DEBUG 开启）、`R-ASR-006`（`PrivacyInfo.xcprivacy` 已补齐并入 target）。
-- 修复中：`R-ASR-007`（生产路径 `console.log` 收口进行中；前端主链路已收口，`/api/subscription` 详细日志已改为 `SUBSCRIPTION_VERBOSE_LOGS` 受控开关，仍需继续复核其余 server 路径）。
+- R-ASR-007 已移除订阅详细日志和批注调试响应，生产日志验证仍需部署证据，见 [B-11](SEEDAY_B_CODE_AUDIT.md)。
 - 新增审计结论（Round 1.6）：`4.5.4`、`5.1.2` 已补审并回填台账；`5.1.2` 仍需提审前人工对齐 ASC 隐私标签。
 - Round 1.7：已完成高风险 `R-ASR-005` 修复，发布包默认关闭 `WKWebView.isInspectable`（证据：`ios/App/App/AppDelegate.swift:64`）。
 - Round 1.8：继续收敛 `R-ASR-007`，`api/subscription.ts` 详细日志改为受控开关，生产默认关闭。

@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/features/profile/README.md
+import { SubscriptionControls } from './SubscriptionControls';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { HelpCircle, Info, LogOut, ChevronRight, Sprout, BarChart3, MapPin, UserX, KeyRound, ShieldCheck } from 'lucide-react';
@@ -54,6 +55,7 @@ export const SettingsList: React.FC<Props> = ({ plain = false }) => {
 
   return (
     <>
+    <SubscriptionControls />
     {isHelpOpen && <HelpSupportPanel onClose={() => setIsHelpOpen(false)} />}
     {isDeleteOpen && <DeleteAccountModal onClose={() => setIsDeleteOpen(false)} />}
     {isAboutOpen && <AboutPanel onClose={() => setIsAboutOpen(false)} />}

@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors, handlePreflight, jsonError, requireMethod } from '../src/server/http.js';
-import { requireSupabaseRequestAuth } from '../src/server/supabase-request-auth.js';
+import { isLiveInputAdminUser, requireSupabaseRequestAuth } from '../src/server/supabase-request-auth.js';
 import { handleLiveInputDashboard } from '../src/server/live-input-dashboard-handler.js';
 import { handleProfileSettingsTelemetryDashboard } from '../src/server/profile-settings-telemetry-handler.js';
 import { handleUserAnalyticsDashboard } from '../src/server/user-analytics-handler.js';
@@ -17,7 +17,7 @@ function normalizeReasons(raw: unknown): string[] {
       raw
         .filter((item): item is string => typeof item === 'string')
         .map((item) => item.trim())
-        .filter(Boolean),
+        .filter(code => /^(membership_classification|user_plan:(free|plus)|classification_path:(local_rule|ai|ai_fallback_local)|ai_called:(true|false)|ai_result_kind:(activity|mood|unknown)|bottle_match_source:(todo_link|keyword|ai|none))$/.test(code)),
     ),
   ).slice(0, 32);
 }
@@ -35,12 +35,12 @@ function normalizeOptionalString(raw: unknown, maxLength = 200): string | null {
   return value.slice(0, maxLength);
 }
 
-function normalizeInputLength(raw: unknown, fallbackText?: string): number {
+function normalizeInputLength(raw: unknown): number {
   if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
     return Math.round(raw);
   }
 
-  return fallbackText?.length ?? 0;
+  return 0;
 }
 
 function normalizeFallbackLevel(raw: unknown): 1 | 2 | 3 | 4 | null {
@@ -81,11 +81,30 @@ function shouldHandlePlantAssetTelemetry(payload: {
   );
 }
 
+async function handleFeedbackDashboard(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const auth = await requireSupabaseRequestAuth(req, res);
+  if (!auth) return;
+  if (!isLiveInputAdminUser(auth.user)) return jsonError(res, 403, 'Forbidden');
+  if (!auth.adminClient) return jsonError(res, 503, 'feedback_unavailable');
+  try {
+    const { data, error } = await auth.adminClient.from('user_feedback')
+      .select('id, email, subject, issue_type, description, created_at')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error) return jsonError(res, 503, 'feedback_unavailable');
+    res.status(200).json({ rows: data ?? [] });
+  } catch {
+    jsonError(res, 503, 'feedback_unavailable');
+  }
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   applyCors(res, ['GET', 'POST']);
 
   if (handlePreflight(req, res)) return;
   if (req.method === 'GET') {
+    if (req.query.module === 'feedback') return handleFeedbackDashboard(req, res);
     if (req.query.module === 'holiday_check') {
       handleHolidayCheckGet(req, res);
       return;
@@ -110,9 +129,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const payload = (req.body ?? {}) as Partial<LiveInputTelemetryIngestRequest & PlantAssetTelemetryRequest> & {
     eventType?: string;
+    metricsOptIn?: boolean;
   };
   const client = auth.adminClient ?? auth.userClient;
-  const shouldStoreRawText = process.env.LIVE_INPUT_TELEMETRY_STORE_RAW_TEXT === 'true';
 
   if (shouldHandlePlantAssetTelemetry(payload)) {
     const requestedPlantId = normalizeOptionalString(payload.requestedPlantId, 128);
@@ -148,7 +167,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         res.status(200).json({ success: false, skipped: true });
         return;
       }
-      jsonError(res, 500, 'Failed to persist plant asset telemetry', error.message);
+      jsonError(res, 500, 'Failed to persist plant asset telemetry');
       return;
     }
 
@@ -156,14 +175,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
+  if (payload.metricsOptIn !== true) {
+    res.status(200).json({ success: true, skipped: true });
+    return;
+  }
   if (payload.eventType === 'classification') {
-    const rawInput = typeof payload.rawInput === 'string' ? payload.rawInput.trim() : '';
-    if (!rawInput) {
-      jsonError(res, 400, 'Missing rawInput');
-      return;
-    }
-
-    if (!payload.kind || !payload.internalKind || !payload.confidence) {
+    if (!['activity','mood'].includes(payload.kind ?? '') ||
+        !['new_activity','standalone_mood','mood_about_last_activity'].includes(payload.internalKind ?? '') ||
+        !['low','medium','high'].includes(payload.confidence ?? '')) {
       jsonError(res, 400, 'Missing classification fields');
       return;
     }
@@ -171,20 +190,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const row = {
       user_id: auth.user.id,
       event_type: 'classification',
-      raw_input: shouldStoreRawText ? rawInput : null,
-      input_length: normalizeInputLength(payload.inputLength, rawInput),
+      input_length: normalizeInputLength(payload.inputLength),
       kind: payload.kind,
       internal_kind: payload.internalKind,
       confidence: payload.confidence,
       reasons: normalizeReasons(payload.reasons),
-      related_activity_id: normalizeOptionalString(payload.relatedActivityId),
-      contains_mood_signal: Boolean(payload.containsMoodSignal),
-      extracted_mood: normalizeOptionalString(payload.extractedMood, 64),
-      message_id: normalizeOptionalString(payload.messageId),
-      session_id: normalizeOptionalString(payload.sessionId),
-      lang: normalizeOptionalString(payload.lang, 16),
-      platform: normalizeOptionalString(payload.platform, 64),
-      app_version: normalizeOptionalString(payload.appVersion, 64),
     };
 
     const { data, error } = await client
@@ -194,7 +204,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .single();
 
     if (error) {
-      jsonError(res, 500, 'Failed to persist live input telemetry', error.message);
+      jsonError(res, 500, 'Failed to persist live input telemetry');
       return;
     }
 
@@ -203,24 +213,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   if (payload.eventType === 'correction') {
-    if (!payload.fromKind || !payload.toKind) {
+    if (![payload.fromKind, payload.toKind].every(kind => kind === 'activity' || kind === 'mood')) {
       jsonError(res, 400, 'Missing correction fields');
       return;
     }
 
-    const rawInput = typeof payload.rawInput === 'string' ? payload.rawInput.trim() : '';
     const row = {
       user_id: auth.user.id,
       event_type: 'correction',
-      raw_input: shouldStoreRawText && rawInput ? rawInput : null,
-      input_length: normalizeInputLength(payload.inputLength, rawInput),
+      input_length: normalizeInputLength(payload.inputLength),
       from_kind: payload.fromKind,
       to_kind: payload.toKind,
-      message_id: normalizeOptionalString(payload.messageId),
-      session_id: normalizeOptionalString(payload.sessionId),
-      lang: normalizeOptionalString(payload.lang, 16),
-      platform: normalizeOptionalString(payload.platform, 64),
-      app_version: normalizeOptionalString(payload.appVersion, 64),
     };
 
     const { data, error } = await client
@@ -230,7 +233,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .single();
 
     if (error) {
-      jsonError(res, 500, 'Failed to persist live input telemetry', error.message);
+      jsonError(res, 500, 'Failed to persist live input telemetry');
       return;
     }
 

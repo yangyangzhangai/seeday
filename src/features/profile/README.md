@@ -6,7 +6,7 @@
 
 ## Public Interface
 
-- Route: `/profile`, `/upgrade`
+- Routes include `/profile`, `/profile/memory`, `/profile/routine` and `/upgrade`.
 - Main user flows:
   - User identity: avatar upload (resized to 160px), display name editing
   - AI companion selection: 4 personas (`van`, `agnes`, `zep`, `momo`) with free/PLUS tiers
@@ -14,9 +14,9 @@
   - Daily goal toggle: enable/disable daily goal popup in `/growth`
   - Routine settings panel (free): edit wake/sleep/meal-time inputs (`user_profiles.profile.manual`)
   - AI personal memory (Plus-only): enable/disable long-term memory pipeline (`user_profiles.long_term_profile_enabled`) and edit memory free text (`user_profiles.profile.manual.freeText`)
-  - User profile snapshot card: show meal-time hints, upcoming anniversaries, and latest recall moment from `buildUserProfileSnapshot(...)`
+  - The current profile links to memory via `UserProfileSection`. The standalone `UserProfileInsightsCard` is absent from the profile tree.
   - Plant direction customization: 5-slot mapping of activity categories to plant root positions
-  - Membership display: FREE/PLUS tier feature matrix with upgrade CTA
+  - The Free card opens `/upgrade`. On iOS, Settings offers restore and Apple subscription management even for Plus users. Deletion also links to management.
   - Account controls: help, privacy, AI data/consent status and withdrawal, about, logout, admin-only telemetry link
   - Account deletion: explicit confirmation; Apple-linked iOS accounts reauthorize natively before server-side Apple revoke and fail-closed data deletion
   - Password change verifies the existing email-password credential before updating to the new password; password setup for accounts without an email identity keeps the existing set-password flow.
@@ -27,21 +27,21 @@
 ProfilePage
 ├── UserInfoCard (avatar, name, streak, stats)
 ├── AIModeSection (companion toggle + selection)
-├── AIAnnotationDropRate (sensitivity control)
+│   └── AIAnnotationDropRate (embedded)
+├── MembershipCard (Free only)
 ├── DailyGoalToggle
 ├── RoutineSettingsPanel (wake/sleep/meal editor)
-├── LongTermProfileToggle (Plus-only)
-├── UserProfilePanel (AI memory freeText editor, Plus-only)
-├── UserProfileInsightsCard (snapshot overview)
-├── MembershipCard (tier display)
-├── DirectionSettingsPanel (plant root mapping)
-├── AIConsentGate / AIConsentSettingsPanel (explicit consent + withdrawal; dev-only `preview=ui` hides the gate without granting consent)
+├── UserProfileSection (locked for Free)
+│   └── /profile/memory → UserProfilePanel
+├── LanguageSwitcher
 └── SettingsList (account actions)
+    ├── DirectionSettingsPanel
+    └── AIConsentSettingsPanel (AIConsentGate is app-wide)
 
 UpgradePage
 ├── Plan switcher (monthly / annual)
-├── Feature list (reuses MembershipCard feature keys)
-└── Payment CTA (build-time `@payment` adapter)
+├── MembershipPurchaseModal (provider prices, renewal, restore, privacy, terms)
+└── Payment CTA (build-time `@payment` adapter, explicit iOS restore action)
 ```
 
 ## Shared UI Semantics
@@ -64,16 +64,20 @@ UpgradePage
 
 ## Key Business Logic
 
+- The feedback form supports email-free submissions linked to the active account. The staff dashboard reads through an authenticated server endpoint. Upgrade the client and endpoint before restricting direct table access. See [API guide](../../../api/README.md).
+
 - **AI personas**: van (free), agnes/zep/momo (PLUS); selection stored in `preferences.aiMode`
 - **Annotation drop-rate**: controls AI extraction aggressiveness; medium/high gated behind PLUS
 - **Routine settings**: wake/sleep/meal-time fields are editable for all users and persisted in `manual`
 - **AI personal memory**: Plus-only; `isPlus && longTermProfileEnabled` controls whether profile snapshot is injected into annotation/suggestion prompt chain and whether weekly extraction runs
 - **Life goal sync**: `manual.lifeGoal` is shared with Growth-side life goal panel (two-way sync via `useAuthStore.updateUserProfile()`)
 - **Weekly streak**: calculated from `user_login_days` plus activity fallback for older accounts
-- **Account lifecycle state**: onboarding progress/completion, normalized FREE/PLUS snapshot, and future deletion intent are being centralized in `user_account_state`; profile surfaces should continue to treat `user_profiles` as memory/routine storage, not as the source of truth for onboarding status
+- **Account lifecycle**: login never triggers deletion. Explicit deletion verifies the active account. Membership uses server app_metadata and expiry. See [membership](../../../docs/MEMBERSHIP_SPEC.md).
+- **Privacy**: AI consent v2 and device-local, per-account input metrics are independent. Metrics default to off. Profile photos are loaded as private objects.
+- **Feedback**: email is optional. The AI report form opened from a comment or diary includes the record reference and user-entered details. The submitted account ID is still linked.
 - **AI consent**: the current status/version/timestamps live in `user_account_state`. The first gate is separate from sign-in/Terms, is not preselected, allows continued non-AI use, and the settings panel can withdraw consent at any time.
 - **Direction settings**: maps 5 `PlantCategoryKey` values (work_study, exercise, social, entertainment, life) to plant root positions; saved via `usePlantStore.setDirectionOrder()` with local-first restore, and emits telemetry for open/change/reset/save outcomes
-- **Privacy disclosure**: ZH/EN/IT policy keys list DeepSeek, OpenAI, and Google Gemini with current routing, the verified Supabase/OpenAI/Gemini settings, explicit AI consent/withdrawal, and fail-closed account deletion wording while retaining a qualified DeepSeek evidence boundary
+- **Privacy disclosure**: ZH/EN/IT policy keys describe the legacy provider split. The server defaults to DeepSeek. Verify production routing, retention and withdrawal behavior against [B-09](../../../docs/SEEDAY_B_CODE_AUDIT.md).
 
 ## Downstream Impact
 

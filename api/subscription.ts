@@ -1,15 +1,16 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> api/README.md
+import { randomUUID } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createPrivateKey, createSign } from 'node:crypto';
 import { applyCors, handlePreflight, jsonError, requireMethod } from '../src/server/http.js';
 import { requireSupabaseRequestAuth } from '../src/server/supabase-request-auth.js';
-import { createStripeCheckoutSession, verifyStripeMembershipBySession } from '../src/server/stripe-subscription.js';
+import { loadStripePrice, createStripeCheckoutSession, verifyStripeMembershipBySession } from '../src/server/stripe-subscription.js';
 import { sanitizeAuthMetadataForJwt } from '../src/lib/authMetadataSanitizer.js';
 
 type RequestAuth = NonNullable<Awaited<ReturnType<typeof requireSupabaseRequestAuth>>>;
 type RequestAdminClient = NonNullable<RequestAuth['adminClient']>;
 
-type SubscriptionAction = 'activate' | 'restore' | 'cancel' | 'stripe_checkout' | 'stripe_finalize' | 'activate_trial';
+type SubscriptionAction = 'activate' | 'restore' | 'stripe_prices' | 'stripe_checkout' | 'stripe_finalize' | 'activate_trial';
 type SubscriptionSource = 'iap' | 'stripe';
 type PlanType = 'monthly' | 'annual';
 type MembershipPlan = 'free' | 'plus';
@@ -47,13 +48,6 @@ interface VerifiedMembership {
 
 const APPLE_PROD_API_BASE = 'https://api.storekit.apple.com';
 const APPLE_SANDBOX_API_BASE = 'https://api.storekit-sandbox.apple.com';
-const ENABLE_VERBOSE_SUBSCRIPTION_LOGS = process.env.SUBSCRIPTION_VERBOSE_LOGS === 'true';
-
-function logSubscriptionDebug(message: string, ...args: unknown[]): void {
-  if (!ENABLE_VERBOSE_SUBSCRIPTION_LOGS) return;
-  console.log(message, ...args);
-}
-
 function getEnv(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`Missing env: ${name}`);
@@ -71,7 +65,7 @@ function normalizeAction(value: unknown): SubscriptionAction | null {
   if (
     value === 'activate'
     || value === 'restore'
-    || value === 'cancel'
+    || value === 'stripe_prices'
     || value === 'stripe_checkout'
     || value === 'stripe_finalize'
     || value === 'activate_trial'
@@ -309,23 +303,12 @@ async function verifyIapMembership(params: {
   planType: PlanType;
   originalTransactionId: string | null;
 }): Promise<VerifiedMembership> {
-  logSubscriptionDebug('[IAP] verifyIapMembership start', {
-    transactionId: params.transactionId,
-    productId: params.productId,
-    planType: params.planType,
-  });
 
   const allowedBundleIds = bundleIdsForVerification();
   const allowedProductIds = productIdsByPlan(params.planType);
   const expectedProductId = productIdByPlan(params.planType);
 
-  logSubscriptionDebug('[IAP] allowedBundleIds:', allowedBundleIds);
-  logSubscriptionDebug('[IAP] allowedProductIds:', allowedProductIds);
 
-  const hasIssuerId = !!process.env.APPLE_IAP_ISSUER_ID;
-  const hasKeyId = !!process.env.APPLE_IAP_KEY_ID;
-  const hasPrivateKey = !!process.env.APPLE_IAP_PRIVATE_KEY;
-  logSubscriptionDebug('[IAP] env check — ISSUER_ID:', hasIssuerId, 'KEY_ID:', hasKeyId, 'PRIVATE_KEY:', hasPrivateKey);
 
   let payload: AppleTransactionPayload | null = null;
   let env: 'production' | 'sandbox' = 'production';
@@ -333,14 +316,11 @@ async function verifyIapMembership(params: {
 
   for (const bundleId of allowedBundleIds) {
     try {
-      logSubscriptionDebug('[IAP] building token for bundleId:', bundleId);
       const source = await fetchAppleTransactionAcrossEnvironments(bundleId, params.transactionId);
       if (!source) {
-        logSubscriptionDebug('[IAP] no payload from Apple for bundleId:', bundleId);
         continue;
       }
       const candidate = source.payload;
-      logSubscriptionDebug('[IAP] Apple payload bundleId:', candidate.bundleId, 'productId:', candidate.productId);
       if (!candidate.bundleId || !allowedBundleIds.includes(candidate.bundleId)) {
         throw new Error(`Bundle ID mismatch: ${candidate.bundleId}`);
       }
@@ -349,21 +329,16 @@ async function verifyIapMembership(params: {
       break;
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
-      console.error('[IAP] error for bundleId:', bundleId, lastError.message);
     }
   }
 
   if (!payload) {
-    const msg = (lastError || new Error('Transaction not found in Apple production/sandbox')).message;
-    console.error('[IAP] verification failed — no valid payload. lastError:', msg);
     throw lastError || new Error('Transaction not found in Apple production/sandbox');
   }
   if (!payload.productId) {
-    console.error('[IAP] Apple payload missing productId');
     throw new Error('Apple payload missing productId');
   }
-  if (!allowedProductIds.includes(payload.productId)) {
-    console.error('[IAP] product mismatch — got:', payload.productId, 'allowed:', allowedProductIds);
+  if (payload.productId !== params.productId || !allowedProductIds.includes(payload.productId)) {
     throw new Error('Purchased product does not match requested plan');
   }
 
@@ -371,7 +346,6 @@ async function verifyIapMembership(params: {
     (args) => params.adminClient.rpc('claim_iap_subscription', args));
 
   const isActive = isActiveSubscription(payload);
-  logSubscriptionDebug('[IAP] verification success — isActive:', isActive, 'env:', env);
   return {
     plan: isActive ? 'plus' : 'free',
     expiresAt: toIso(payload.expiresDate),
@@ -395,6 +369,14 @@ async function persistMembershipMetadata(params: {
 
   const currentMeta = (fetched.data.user.user_metadata || {}) as Record<string, unknown>;
   const currentAppMeta = (fetched.data.user.app_metadata || {}) as Record<string, unknown>;
+  const existingExpiry = typeof currentAppMeta.membership_expires_at === 'string'
+    ? currentAppMeta.membership_expires_at : null;
+  if (currentAppMeta.membership_plan === 'plus' && existingExpiry &&
+      Date.parse(existingExpiry) > Date.now() &&
+      currentAppMeta.membership_transaction_id !== params.membership.transactionId &&
+      Date.parse(existingExpiry) > (params.membership.expiresAt ? Date.parse(params.membership.expiresAt) : 0)) {
+    return { plan: 'plus', expiresAt: existingExpiry };
+  }
   const membershipFields: Record<string, unknown> = {
     membership_plan: params.membership.plan,
     membership_source: params.source,
@@ -446,46 +428,19 @@ async function persistAccountStateSnapshot(params: {
   }
 }
 
-function resolveCancelMembership(): VerifiedMembership {
-  return {
-    plan: 'free',
-    expiresAt: null,
-    productId: null,
-    transactionId: null,
-    originalTransactionId: null,
-    environment: 'unknown',
-  };
-}
-
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
-  const requestStartedAt = Date.now();
-  const requestId = String(req.headers['x-tshine-request-id'] || `subscription-${Date.now().toString(36)}`);
+  const requestId = randomUUID();
   applyCors(res, ['POST']);
   res.setHeader('X-Tshine-Request-Id', requestId);
   if (handlePreflight(req, res)) return;
   if (!requireMethod(req, res, 'POST')) return;
 
-  console.info('[subscription] request.start', {
-    requestId,
-    method: req.method,
-    url: req.url,
-    hasAuthorization: Boolean(req.headers.authorization),
-  });
 
   const auth = await requireSupabaseRequestAuth(req, res);
   if (!auth) {
-    console.warn('[subscription] request.auth_failed', {
-      requestId,
-      elapsedMs: Date.now() - requestStartedAt,
-    });
     return;
   }
   if (!auth.adminClient) {
-    console.error('[subscription] request.missing_service_role', {
-      requestId,
-      elapsedMs: Date.now() - requestStartedAt,
-      userId: auth.user.id,
-    });
     jsonError(res, 500, 'Missing SUPABASE_SERVICE_ROLE_KEY');
     return;
   }
@@ -494,20 +449,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   const action = normalizeAction(body.action);
   const source = normalizeSource(body.source);
   const planType = normalizePlanType(body.planType);
-  console.info('[subscription] request.parsed', {
-    requestId,
-    elapsedMs: Date.now() - requestStartedAt,
-    userId: auth.user.id,
-    action,
-    source,
-    planType,
-    hasTransactionId: Boolean(normalizeString(body.transactionId)),
-    productId: normalizeString(body.productId),
-  });
 
-  logSubscriptionDebug('[subscription] request — action:', action, 'source:', source, 'planType:', planType,
-    'transactionId:', normalizeString(body.transactionId)?.slice(0, 20),
-    'productId:', normalizeString(body.productId));
 
   if (action === 'activate_trial') {
     const fetched = await auth.adminClient.auth.admin.getUserById(auth.user.id);
@@ -516,7 +458,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
     const appMeta = (fetched.data.user.app_metadata || {}) as Record<string, unknown>;
-    if (appMeta.trial_started_at) {
+    if (appMeta.trial_started_at || appMeta.membership_transaction_id) {
       res.status(200).json({ success: false, alreadyUsed: true });
       return;
     }
@@ -539,11 +481,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       trialEndsAt,
     });
     res.status(200).json({ success: true, alreadyUsed: false });
-    console.info('[subscription] trial.success', {
-      requestId,
-      elapsedMs: Date.now() - requestStartedAt,
-      userId: auth.user.id,
-    });
     return;
   }
 
@@ -554,6 +491,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   try {
     let membership: VerifiedMembership;
 
+    if (source === 'stripe' && action === 'stripe_prices') {
+      const secret = getEnv('STRIPE_SECRET_KEY');
+      const plans = await Promise.allSettled((['monthly', 'annual'] as const).map(async id =>
+        loadStripePrice(secret, stripePriceIdByPlan(id), id)));
+      res.status(200).json({ plans: plans.flatMap(p => p.status === 'fulfilled' ? [p.value] : []) });
+      return;
+    }
     if (source === 'stripe' && action === 'stripe_checkout') {
       const plan = planType;
       if (!plan) {
@@ -563,6 +507,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
       const stripeSecret = getEnv('STRIPE_SECRET_KEY');
       const priceId = stripePriceIdByPlan(plan);
+      await loadStripePrice(stripeSecret, priceId, plan);
       const origin = resolveRequestOrigin(req);
       const returnPath = resolveReturnPath(body.returnPath);
       const successUrl = `${origin}${returnPath}?payment_source=stripe&stripe_session_id={CHECKOUT_SESSION_ID}`;
@@ -578,12 +523,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       });
 
       res.status(200).json({ success: true, checkoutUrl });
-      console.info('[subscription] stripe_checkout.success', {
-        requestId,
-        elapsedMs: Date.now() - requestStartedAt,
-        userId: auth.user.id,
-        plan,
-      });
       return;
     }
 
@@ -625,26 +564,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         expiresAt: persisted.expiresAt,
         verificationEnvironment: membership.environment,
       });
-      console.info('[subscription] stripe_finalize.success', {
-        requestId,
-        elapsedMs: Date.now() - requestStartedAt,
-        userId: auth.user.id,
-        plan: persisted.plan,
-        source,
-      });
       return;
     }
 
-    if (source === 'stripe') {
-      if (action === 'cancel') {
-        membership = resolveCancelMembership();
-      } else {
-        jsonError(res, 400, 'Unsupported stripe action');
-        return;
-      }
-    } else if (action === 'cancel') {
-      membership = resolveCancelMembership();
-    } else {
+    if (source !== 'iap' || (action !== 'restore' && action !== 'activate')) {
+      return jsonError(res, 400, 'Unsupported subscription action');
+    }
+    {
       const transactionId = normalizeString(body.transactionId, 120);
       const productId = normalizeString(body.productId, 200);
       const originalTransactionId = normalizeString(body.originalTransactionId, 120);
@@ -684,29 +610,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       expiresAt: persisted.expiresAt,
       verificationEnvironment: membership.environment,
     });
-    console.info('[subscription] request.success', {
-      requestId,
-      elapsedMs: Date.now() - requestStartedAt,
-      userId: auth.user.id,
-      source,
-      action,
-      plan: persisted.plan,
-      verificationEnvironment: membership.environment,
-    });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Subscription operation failed';
-    console.error('[subscription] handler error:', {
-      requestId,
-      elapsedMs: Date.now() - requestStartedAt,
-      action,
-      source,
-      planType,
-      userId: auth.user.id,
-      message,
-      stackTop: error instanceof Error ? error.stack?.split('\n').slice(0, 3).join('\n') : undefined,
-    });
     if (message === 'iap_account_mismatch') return jsonError(res, 409, message);
     if (message === 'iap_ownership_unavailable') return jsonError(res, 503, message);
-    jsonError(res, 400, 'Subscription operation failed', message);
+    console.error('[subscription] verification_failed', { requestId, action, source });
+    jsonError(res, 400, 'Subscription operation failed');
   }
 }

@@ -11,7 +11,7 @@
   - Embedded daytime plant root interaction section (always visible below report-range buttons)
 - Plant generation time-window gate (available after 20:00 local time) with the same irreversible confirmation for the page button and evening-reminder deep link
 - Next-day first-open plant auto-backfill attempt for missing previous-day records (store-triggered)
-- Successful generation transitions directly to `PlantFlipCard`; the unused `PlantRevealAnimation` helper is not part of the current runtime path
+- Successful generation transitions directly to `PlantFlipCard`
 - New plant records persist a root/activity/direction snapshot in `root_metrics`; card backs consume that snapshot so later activity or direction edits cannot change a generated plant
 - Legacy plant records without a snapshot lazily freeze their current cloud reconstruction through `/api/plant-generate` `action=snapshot_existing` when first opened
 - Plant observation copy is server-limited to the card budget; historical oversized text is compacted at a natural sentence boundary for display/export without rewriting the stored source text
@@ -32,11 +32,9 @@
 - Plant artwork fallback order: `plantId` exact -> same `rootType+stage` default -> `rootType_early_0001` -> `sha_early_0001`
   - Special-scenario reveal copy for air-day (AND rule) and entertainment-dominant days
   - No-record fallback hint for empty-day generate attempts
-  - Daily/weekly/monthly report generation
+  - Daily report generation. Weekly and monthly actions show development notices.
   - Report detail modal (`ReportDetailModal`) and task list modal (`TaskListModal`)
-  - Report stats view (`ReportStatsView`): todo breakdown, habit/goal/recurring/one-time stats display
-  - Activity records view (`ActivityRecordsView`): activity timeline with durations
-  - Mood pie chart (`MoodPieChart`): mood distribution visualization
+  - ReportDetailModal renders diary snapshots, task summaries and DiaryDonutChart.
   - AI diary generation and display (`DiaryBookShelf` + `DiaryBookViewer`)
   - Free-tier diary teaser blur-lock + upgrade CTA (`/upgrade`) in observation area
   - Diary detail modal and viewer path continue to be report-domain scoped (`ReportDetailModal` + `DiaryBookViewer`)
@@ -74,6 +72,10 @@
   - `src/features/report/plant/*`
 - API client: `src/api/client.ts`
 
+## Consent and reports (2026-12-16)
+
+Plant generation explicitly passes an AI opt-in only when the local session and current consent agree. The server also checks entitlement and cloud consent. Otherwise the plant uses a static text path. Diary details open the AI feedback sheet with the record ID, without auto-filling diary text.
+
 ## ReportStats Daily Fields
 
 Daily reports (`type === 'daily'`) compute a structured todo breakdown via `computeDailyTodoStats` in `reportHelpers.ts`. Todos are split by whether they are linked to a bottle:
@@ -99,7 +101,6 @@ Current daily-report visual blocks focus on activity and mood summaries from `st
 All user-visible strings in the report feature use `t()` i18n keys (ZH/EN/IT). Keys are prefixed `report_`. Hardcoded Chinese strings have been removed from:
 - `ReportPage.tsx` — page title, action buttons, early-tip dialog
 - `ReportDetailModal.tsx` — back labels, date formats, swipe hint, diary section
-- `ReportStatsView.tsx` — section titles, status badges, priority labels
 
 Summary helpers `generateActionSummary` and `generateMoodSummary` in `reportHelpers.ts` accept a `lang` parameter and produce localized text for ZH/EN/IT.
 

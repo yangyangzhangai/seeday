@@ -1,3 +1,4 @@
+import { imageReference } from './chatImageStorage';
 import { supabase } from '../api/supabase';
 import { formatUserFacingDiagnostic, logDiagnostic } from './diagnostics';
 
@@ -75,26 +76,12 @@ export async function uploadAvatarToStorage(userId: string, avatarDataUrl: strin
       .upload(path, uploadBlob, {
         upsert: false,
         contentType: 'image/jpeg',
-        cacheControl: '31536000',
+        cacheControl: '0',
       });
 
     if (error) throw error;
 
-    const { data } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path);
-    if (!data.publicUrl) {
-      throw new Error('Supabase Storage did not return an avatar public URL');
-    }
-
-    const publicUrl = `${data.publicUrl}?v=${Date.now()}`;
-    logDiagnostic('info', 'auth.avatar_upload.success', {
-      userId,
-      bucket: AVATAR_BUCKET,
-      path,
-      elapsedMs: Date.now() - startedAt,
-      uploadBytes: uploadBlob.size,
-      publicUrlChars: publicUrl.length,
-    });
-    return publicUrl;
+    return imageReference(path);
   } catch (error) {
     const detailed = formatUserFacingDiagnostic('Avatar Storage upload', error, {
       path: `${AVATAR_BUCKET}/${path}`,

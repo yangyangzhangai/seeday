@@ -1,10 +1,16 @@
+// DOC-DEPS: docs/MEMBERSHIP_SPEC.md -> api/README.md
 import Foundation
 import Capacitor
 import StoreKit
 
-/// Capacitor bridge plugin for Apple In-App Purchases (StoreKit 2).
-/// Exposed to JS as window.Capacitor.Plugins.SeedayIAP
-/// Methods: purchaseProduct, restorePurchases
+// Register before Capacitor generates its JS plugin headers.
+final class SeedayBridgeViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        bridge?.registerPluginInstance(SeedayIAPPlugin())
+    }
+}
+
 @objc(SeedayIAP)
 public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "SeedayIAP"
@@ -12,136 +18,137 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "purchaseProduct", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "restorePurchases", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "finishTransaction", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listProducts", returnType: CAPPluginReturnPromise),
     ]
-    private var transactionUpdatesTask: Task<Void, Never>?
+    private var updates: Task<Void, Never>?
 
     public override func load() {
         super.load()
-        startTransactionUpdatesListenerIfNeeded()
-    }
-
-    deinit {
-        transactionUpdatesTask?.cancel()
-    }
-
-    // MARK: - purchaseProduct
-
-    @objc func purchaseProduct(_ call: CAPPluginCall) {
-        guard let productId = call.getString("productId"), !productId.isEmpty else {
-            call.reject("Missing productId")
-            return
-        }
-
-        guard let rawToken = call.getString("appAccountToken"), let token = UUID(uuidString: rawToken) else {
-            call.reject("authentication_required")
-            return
-        }
-
-        Task {
-            do {
-                let products = try await Product.products(for: [productId])
-                guard let product = products.first else {
-                    call.reject("Product not found: \(productId)")
-                    return
-                }
-
-                let result = try await product.purchase(options: [.appAccountToken(token)])
-                switch result {
-                case .success(let verification):
-                    switch verification {
-                    case .verified(let transaction):
-                        await transaction.finish()
-                        call.resolve([
-                            "transactionId": String(transaction.id),
-                            "originalTransactionId": String(transaction.originalID),
-                            "productId": transaction.productID,
-                        ])
-                    case .unverified(_, let error):
-                        call.reject("Unverified transaction: \(error.localizedDescription)")
-                    }
-                case .userCancelled:
-                    call.reject("User cancelled purchase")
-                case .pending:
-                    call.reject("Purchase pending parental approval")
-                @unknown default:
-                    call.reject("Unknown purchase result")
-                }
-            } catch {
-                call.reject("Purchase error: \(error.localizedDescription)")
-            }
-        }
-    }
-
-    // MARK: - restorePurchases
-
-    @objc func restorePurchases(_ call: CAPPluginCall) {
-        guard let rawToken = call.getString("appAccountToken"), let token = UUID(uuidString: rawToken) else {
-            call.reject("authentication_required")
-            return
-        }
-        let shouldSync = call.getBool("sync") ?? false
-        Task {
-            if shouldSync {
-                do { try await AppStore.sync() }
-                catch { call.reject("restore_failed"); return }
-            }
-            var latestTransaction: Transaction? = nil
-            var latestDate = Date.distantPast
-
-            for await result in Transaction.currentEntitlements {
-                if case .verified(let transaction) = result, transaction.appAccountToken == token {
-                    if transaction.purchaseDate > latestDate {
-                        latestDate = transaction.purchaseDate
-                        latestTransaction = transaction
-                    }
-                }
-            }
-
-            if let transaction = latestTransaction {
-                call.resolve([
-                    "transactionId": String(transaction.id),
-                    "originalTransactionId": String(transaction.originalID),
-                    "productId": transaction.productID,
-                ])
-            } else {
-                call.reject("No active subscriptions found")
-            }
-        }
-    }
-
-    // MARK: - Transaction updates
-
-    private func startTransactionUpdatesListenerIfNeeded() {
-        guard transactionUpdatesTask == nil else { return }
-
-        transactionUpdatesTask = Task(priority: .background) { [weak self] in
+        updates = Task { [weak self] in
             for await result in Transaction.updates {
-                if Task.isCancelled { break }
-
-                switch result {
-                case .verified(let transaction):
-                    await transaction.finish()
-                    let payload = Self.makeTransactionPayload(transaction)
-                    guard let plugin = self else { break }
-                    await plugin.notifyTransactionUpdated(payload)
-                case .unverified(_, let error):
-                    CAPLog.print("⚡️  SeedayIAP: unverified transaction update: \(error.localizedDescription)")
-                }
+                if Task.isCancelled { return }
+                guard case .verified(let transaction) = result else { continue }
+                await self?.notifyUpdate(transaction)
             }
         }
     }
+
+    deinit { updates?.cancel() }
 
     @MainActor
-    private func notifyTransactionUpdated(_ payload: [String: Any]) {
-        notifyListeners("iapTransactionUpdated", data: payload)
+    private func notifyUpdate(_ transaction: Transaction) {
+        notifyListeners("iapTransactionUpdated", data: Self.payload(transaction))
     }
 
-    private static func makeTransactionPayload(_ transaction: Transaction) -> [String: Any] {
+    private static func payload(_ transaction: Transaction) -> [String: Any] {
         [
             "transactionId": String(transaction.id),
             "originalTransactionId": String(transaction.originalID),
             "productId": transaction.productID,
+            "appAccountToken": transaction.appAccountToken?.uuidString.lowercased() ?? "",
             "purchaseDateMs": Int(transaction.purchaseDate.timeIntervalSince1970 * 1000),
         ]
+    }
+
+    private static func matchesPlan(_ product: Product, _ plan: String?) -> Bool {
+        guard product.type == .autoRenewable, let period = product.subscription?.subscriptionPeriod,
+              period.value == 1 else { return false }
+        return (plan == "monthly" && period.unit == .month) || (plan == "annual" && period.unit == .year)
+    }
+
+    @objc func listProducts(_ call: CAPPluginCall) {
+        let ids = [call.getString("monthly"), call.getString("annual")].compactMap { $0 }
+        Task {
+            do {
+                let products = try await Product.products(for: ids)
+                var prices = [String: String]()
+                for product in products {
+                    let plan = product.id == call.getString("monthly") ? "monthly" : "annual"
+                    if Self.matchesPlan(product, plan) { prices[plan] = product.displayPrice }
+                }
+                call.resolve(["prices": prices])
+            } catch { call.reject("products_unavailable") }
+        }
+    }
+
+    @objc func purchaseProduct(_ call: CAPPluginCall) {
+        guard let productId = call.getString("productId"),
+              let token = UUID(uuidString: call.getString("appAccountToken") ?? "") else {
+            call.reject("authentication_required")
+            return
+        }
+        Task {
+            do {
+                let products = try await Product.products(for: [productId])
+                guard let product = products.first, Self.matchesPlan(product, call.getString("plan")) else {
+                    call.reject("products_unavailable")
+                    return
+                }
+                let result = try await product.purchase(options: [.appAccountToken(token)])
+                Self.resolvePurchase(result, token, call)
+            } catch { call.reject("purchase_failed") }
+        }
+    }
+
+    private static func resolvePurchase(_ result: Product.PurchaseResult, _ token: UUID, _ call: CAPPluginCall) {
+        switch result {
+        case .success(.verified(let transaction)):
+            guard transaction.appAccountToken == token else {
+                call.reject("iap_account_mismatch")
+                return
+            }
+            call.resolve(payload(transaction))
+        case .success(.unverified(_, _)): call.reject("unverified")
+        case .userCancelled: call.reject("purchase_cancelled")
+        case .pending: call.reject("purchase_pending")
+        @unknown default: call.reject("purchase_failed")
+        }
+    }
+
+    @objc func restorePurchases(_ call: CAPPluginCall) {
+        guard let token = UUID(uuidString: call.getString("appAccountToken") ?? "") else {
+            call.reject("authentication_required")
+            return
+        }
+        let sync = call.getBool("sync") ?? false
+        Task {
+            do {
+                if sync { try await AppStore.sync() }
+                let transactions = await Self.pendingAndCurrent(token)
+                call.resolve(["transactions": transactions.map(Self.payload)])
+            } catch { call.reject("restore_failed") }
+        }
+    }
+
+    private static func pendingAndCurrent(_ token: UUID) async -> [Transaction] {
+        var result = [UInt64: Transaction]()
+        for await item in Transaction.unfinished {
+            guard case .verified(let tx) = item, tx.appAccountToken == token else { continue }
+            result[tx.id] = tx
+        }
+        for await item in Transaction.currentEntitlements {
+            guard case .verified(let tx) = item, tx.appAccountToken == token else { continue }
+            result[tx.id] = tx
+        }
+        return result.values.sorted { $0.purchaseDate < $1.purchaseDate }
+    }
+
+    // Called only after the backend has verified ownership and persisted delivery.
+    @objc func finishTransaction(_ call: CAPPluginCall) {
+        guard let token = UUID(uuidString: call.getString("appAccountToken") ?? ""),
+              let id = UInt64(call.getString("transactionId") ?? "") else {
+            call.reject("invalid_transaction")
+            return
+        }
+        Task {
+            for await item in Transaction.unfinished {
+                guard case .verified(let tx) = item, tx.id == id else { continue }
+                guard tx.appAccountToken == token else { call.reject("iap_account_mismatch"); return }
+                await tx.finish()
+                break
+            }
+            call.resolve()
+        }
     }
 }

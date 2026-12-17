@@ -91,6 +91,7 @@ export function logDiagnostic(
   event: string,
   payload: Record<string, unknown> = {},
 ): void {
+  if (!import.meta.env.DEV) return;
   const safePayload = sanitizeDiagnosticValue({
     event,
     at: new Date().toISOString(),
@@ -234,6 +235,7 @@ function getRequestMethod(input: RequestInfo | URL, init?: RequestInit): string 
 
 export function createInstrumentedFetch(source: string): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (!import.meta.env.DEV) return fetch(input, init);
     const requestId = createDiagnosticId(source);
     const startedAt = Date.now();
     const rawUrl = getRequestUrl(input);

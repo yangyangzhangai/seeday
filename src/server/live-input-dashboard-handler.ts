@@ -14,7 +14,6 @@ interface LiveInputEventRow {
   created_at: string;
   user_id: string;
   event_type: 'classification' | 'correction';
-  raw_input: string | null;
   input_length: number | null;
   kind: string | null;
   internal_kind: string | null;
@@ -210,13 +209,13 @@ export async function handleLiveInputDashboard(req: VercelRequest, res: VercelRe
 
   const { data: rows, error } = await auth.adminClient
     .from('live_input_events')
-    .select('id, created_at, user_id, event_type, raw_input, input_length, kind, internal_kind, confidence, reasons, from_kind, to_kind, lang')
+    .select('id, created_at, user_id, event_type, input_length, kind, internal_kind, confidence, reasons, from_kind, to_kind, lang')
     .gte('created_at', since)
     .order('created_at', { ascending: false })
     .limit(10000);
 
   if (error) {
-    jsonError(res, 500, 'Failed to load live input telemetry dashboard', error.message);
+    jsonError(res, 500, 'Failed to load live input telemetry dashboard');
     return;
   }
 
@@ -228,7 +227,7 @@ export async function handleLiveInputDashboard(req: VercelRequest, res: VercelRe
     .limit(10000);
 
   if (plantError && !isMissingOptionalTableError(plantError)) {
-    jsonError(res, 500, 'Failed to load plant asset telemetry dashboard', plantError.message);
+    jsonError(res, 500, 'Failed to load plant asset telemetry dashboard');
     return;
   }
 
@@ -240,7 +239,7 @@ export async function handleLiveInputDashboard(req: VercelRequest, res: VercelRe
     .limit(10000);
 
   if (diaryError && !isMissingOptionalTableError(diaryError)) {
-    jsonError(res, 500, 'Failed to load diary sticker telemetry dashboard', diaryError.message);
+    jsonError(res, 500, 'Failed to load diary sticker telemetry dashboard');
     return;
   }
 
@@ -623,7 +622,7 @@ export async function handleLiveInputDashboard(req: VercelRequest, res: VercelRe
       plantStage: null,
       lang: event.lang,
       inputLength: event.input_length ?? 0,
-      inputPreview: event.raw_input ? event.raw_input.slice(0, 120) : null,
+      inputPreview: null,
     })),
     ...plantAssetEvents.map((event) => {
       const fallbackLevel = event.fallback_level === 1 || event.fallback_level === 2 || event.fallback_level === 3 || event.fallback_level === 4

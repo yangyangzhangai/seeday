@@ -1,7 +1,7 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/auth/README.md
+import { captureAccountSession, invalidateAccountSession } from './accountSession';
 import { create } from 'zustand';
 import { supabase } from '../api/supabase';
-import { callDeleteAccountAPI } from '../api/client';
 import { getSupabaseSession } from '../lib/supabase-utils';
 import { formatUserFacingDiagnostic, logDiagnostic } from '../lib/diagnostics';
 import { useAnnotationStore } from './useAnnotationStore';
@@ -38,7 +38,6 @@ import {
 } from './authLocalOwnerHelpers';
 import { resolveLocalDataMigrationDecision } from './authLocalMigrationPolicy';
 import {
-  clearPendingAccountStateWrite,
   deriveLegacyAccountState,
   getPendingAccountStateWrite,
   preserveAccountStateForSameUser,
@@ -89,22 +88,6 @@ type AuthSet = (patch: Partial<AuthState>) => void;
 type MigrationDecision = ReturnType<typeof resolveLocalDataMigrationDecision>;
 
 let authStateListenerRegistered = false;
-
-async function checkAndHandlePendingDeletion(user: { id: string; user_metadata?: Record<string, unknown> }): Promise<void> {
-  const pendingAt = user.user_metadata?.pending_deletion_at;
-  if (!pendingAt || typeof pendingAt !== 'string') return;
-  const deletionTime = new Date(pendingAt).getTime();
-  const now = Date.now();
-  if (now < deletionTime) {
-    return;
-  }
-  try {
-    await callDeleteAccountAPI();
-    await supabase.auth.signOut({ scope: 'global' });
-  } catch {
-    // Keep pending flag for next sign-in retry.
-  }
-}
 
 function membershipSourceToAccountPlanSource(source: ReturnType<typeof resolveMembershipState>['source']): UserAccountState['planSource'] {
   switch (source) {
@@ -235,12 +218,14 @@ function runSignedInBackgroundTasks(params: {
 }): void {
   const { user, set, get, migrationDecision, localSnapshot, source } = params;
   const userId = user.id;
+  const sameSession = captureAccountSession(userId);
+  const active = () => sameSession(get().user?.id);
 
   runAuthBackgroundTask(`${source}.fresh_user_metadata`, async () => {
     const startedAt = Date.now();
     const { data, error } = await supabase.auth.getUser();
     if (error) throw error;
-    if (!data?.user) return;
+    if (!active() || data?.user?.id !== userId) return;
     const currentState = get();
     const freshSnapshot = applyUserSnapshot(set, data.user, {
       preservedAvatarUrl: currentState.user?.user_metadata?.avatar_url ?? null,
@@ -257,14 +242,15 @@ function runSignedInBackgroundTasks(params: {
     });
     const cloudProfileState = await fetchCloudUserProfileState(data.user);
     const cloudAccountState = await fetchCloudUserAccountState(data.user.id);
+    if (!active()) return;
     const userWithCloudAvatar = applyCloudAvatarToUser(data.user, cloudProfileState.avatarUrl);
     set({
       user: userWithCloudAvatar,
       longTermProfileEnabled: cloudProfileState.longTermProfileEnabled,
       userProfileV2: cloudProfileState.userProfileV2,
       accountState: resolveEffectiveAccountState({
-        fallbackState: freshSnapshot.accountState,
-        pendingState: freshSnapshot.pendingAccountState,
+        fallbackState: get().accountState ?? freshSnapshot.accountState,
+        pendingState: getPendingAccountStateWrite(userId),
         cloudState: cloudAccountState,
       }),
     });
@@ -278,19 +264,24 @@ function runSignedInBackgroundTasks(params: {
   });
 
   runAuthBackgroundTask(`${source}.metadata_maintenance`, async () => {
+    if (!active()) return;
     const currentUser = get().user ?? user;
     const updatedLoginUser = await ensureTodayLoginDay(currentUser);
+    if (!active()) return;
     const updatedLanguageUser = await ensureCloudLanguageMetadata(updatedLoginUser);
+    if (!active()) return;
     if (updatedLanguageUser !== currentUser) {
       set({ user: applyCloudAvatarToUser(updatedLanguageUser, currentUser?.user_metadata?.avatar_url ?? null) });
     }
 
     const activeUser = get().user ?? updatedLanguageUser;
     const migratedProfileState = await migrateMetadataProfileToCloud(activeUser);
+    if (!active()) return;
     const localAccountState = get().accountState ?? localSnapshot?.accountState ?? null;
     if (localAccountState) {
       const ensuredAccountState = await ensureCloudUserAccountState(activeUser.id, localAccountState);
-      set({ accountState: resolveEffectiveAccountState({ fallbackState: localAccountState, cloudState: ensuredAccountState }) });
+      if (!active()) return;
+      set({ accountState: resolveEffectiveAccountState({ pendingState: getPendingAccountStateWrite(userId), fallbackState: get().accountState, cloudState: ensuredAccountState }) });
     }
     set({
       user: applyCloudAvatarToUser(activeUser, migratedProfileState.avatarUrl),
@@ -299,13 +290,17 @@ function runSignedInBackgroundTasks(params: {
     });
 
     const flushedProfile = await flushPendingProfileWriteToCloud(activeUser.id);
+    if (!active()) return;
     if (flushedProfile) {
       set({ userProfileV2: flushedProfile });
     }
     const flushedAccountState = await flushPendingAccountStateWriteToCloud(activeUser.id);
-    if (flushedAccountState) {
-      clearPendingAccountStateWrite(activeUser.id);
-      set({ accountState: flushedAccountState });
+    if (active() && flushedAccountState) {
+      set({ accountState: resolveEffectiveAccountState({
+        fallbackState: get().accountState,
+        pendingState: getPendingAccountStateWrite(userId),
+        cloudState: flushedAccountState,
+      }) });
     }
 
     if (localSnapshot) {
@@ -314,9 +309,11 @@ function runSignedInBackgroundTasks(params: {
   });
 
   runAuthBackgroundTask(`${source}.cloud_profile_refresh`, async () => {
+    if (!active()) return;
     const activeUser = get().user ?? user;
     const cloudProfileState = await fetchCloudUserProfileState(activeUser);
     const cloudAccountState = await fetchCloudUserAccountState(activeUser.id);
+    if (!active()) return;
     const currentAccountState = get().accountState ?? localSnapshot?.accountState ?? null;
     const pendingAccountState = getPendingAccountStateWrite(activeUser.id);
     set({
@@ -332,28 +329,28 @@ function runSignedInBackgroundTasks(params: {
   });
 
   runAuthBackgroundTask(`${source}.data_sync`, async () => {
+    if (!active()) return;
     if (migrationDecision?.action === 'sync_local_to_cloud') {
       await syncLocalDataToSupabase(userId, {
         currentUser: get().user ?? user,
-        onUserUpdated: (updatedUser) => set({ user: applyCloudAvatarToUser(updatedUser, get().user?.user_metadata?.avatar_url ?? null) }),
+        onUserUpdated: (updatedUser) => {
+          if (!active() || updatedUser.id !== userId) return;
+          set({ user: applyCloudAvatarToUser(updatedUser, get().user?.user_metadata?.avatar_url ?? null) });
+        },
       });
     }
 
-    if (migrationDecision?.action !== 'block_unknown_owner') {
+    if (active() && migrationDecision?.action !== 'block_unknown_owner') {
       await useAnnotationStore.getState().syncLocalAnnotations(userId);
     }
 
-    await refreshDomainStoresForSession(userId);
+    if (active()) await refreshDomainStoresForSession(userId);
   });
 
   runAuthBackgroundTask(`${source}.activity_streak`, async () => {
     await updateLoginStreak(userId);
     const streak = await fetchActivityStreak(userId);
-    set({ activityStreak: streak });
-  });
-
-  runAuthBackgroundTask(`${source}.pending_deletion_check`, async () => {
-    await checkAndHandlePendingDeletion(get().user ?? user);
+    if (active()) set({ activityStreak: streak });
   });
 }
 
@@ -593,3 +590,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   ...createAuthAccountActions(set, get),
 }));
+
+useAuthStore.subscribe((state, previous) => {
+  if (state.user?.id !== previous.user?.id) invalidateAccountSession();
+});

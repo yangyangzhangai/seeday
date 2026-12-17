@@ -48,6 +48,7 @@ function runStep(args, label, env) {
 const buildEnv = {
   ...process.env,
   VITE_API_BASE: normalizedApiBase,
+  VITE_PAYMENT_MODE: 'iap',
 };
 
 runStep(['run', 'build', '--', '--mode', 'ios'], 'Vite build', buildEnv);

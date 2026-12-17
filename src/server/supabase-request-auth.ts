@@ -160,7 +160,7 @@ export function isLiveInputAdminUser(user: User): boolean {
   }
 
   const allowedEmails = csvToSet(process.env.LIVE_INPUT_ADMIN_EMAILS);
-  if (user.email && allowedEmails.has(user.email.toLowerCase())) {
+  if (user.email_confirmed_at && user.email && allowedEmails.has(user.email.toLowerCase())) {
     return true;
   }
 

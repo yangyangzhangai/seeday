@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> src/features/profile/README.md
+import { SubscriptionControls } from './SubscriptionControls';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
@@ -65,6 +66,7 @@ export const DeleteAccountModal: React.FC<Props> = ({ onClose }) => {
         <div className="mb-4 rounded-2xl border border-amber-200/80 bg-amber-50/80 px-4 py-3">
           <p className="app-caption mb-1 font-semibold text-amber-700">{t('delete_account_subscription_title')}</p>
           <p className="app-caption leading-relaxed text-amber-600">{t('delete_account_subscription_body')}</p>
+          <SubscriptionControls manageOnly />
         </div>
 
         {/* What gets deleted */}

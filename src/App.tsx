@@ -1,4 +1,6 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/*/README.md
+import { AiReportSheet } from './features/profile/components/FeedbackPanel';
+import { monitorMembership } from './store/membershipActions';
 import React, { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HashRouter, Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -402,6 +404,8 @@ const MainLayout = () => {
 };
 
 function App() {
+  const owner = useAuthStore(state => state.user?.id);
+  useEffect(() => monitorMembership(owner), [owner]);
   const initializeAuth = useAuthStore(state => state.initialize);
 
   useEffect(() => {
@@ -434,6 +438,7 @@ function App() {
 
   return (
     <HashRouter>
+      <AiReportSheet />
       <Routes>
         <Route
           path="/"

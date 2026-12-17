@@ -115,7 +115,7 @@ export async function handleProfileSettingsTelemetryDashboard(
     .limit(10000);
 
   if (error) {
-    jsonError(res, 500, 'Failed to load profile settings telemetry dashboard', error.message);
+    jsonError(res, 500, 'Failed to load profile settings telemetry dashboard');
     return;
   }
 

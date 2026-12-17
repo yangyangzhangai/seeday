@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> api/README.md
+import { resolveMembershipState } from '../src/lib/membership.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors, handlePreflight, jsonError, requireMethod } from '../src/server/http.js';
 import { requireSupabaseRequestAuth } from '../src/server/supabase-request-auth.js';
@@ -118,78 +119,6 @@ type UnifiedClassifyResponse = {
   matched_bottle: MatchedBottle | null;
   confidence: number;
 };
-
-type MembershipPlan = 'free' | 'plus';
-
-const PLUS_PLAN_ALIASES = new Set([
-  'plus',
-  'premium',
-  'pro',
-  'vip',
-  'true',
-  '1',
-]);
-
-const FREE_PLAN_ALIASES = new Set([
-  'free',
-  'basic',
-  'false',
-  '0',
-]);
-
-function normalizeMembershipPlan(raw: unknown): MembershipPlan | null {
-  if (typeof raw === 'boolean') return raw ? 'plus' : 'free';
-  if (typeof raw === 'number' && Number.isFinite(raw)) return raw > 0 ? 'plus' : 'free';
-  if (typeof raw !== 'string') return null;
-  const normalized = raw.trim().toLowerCase();
-  if (!normalized) return null;
-  if (PLUS_PLAN_ALIASES.has(normalized)) return 'plus';
-  if (FREE_PLAN_ALIASES.has(normalized)) return 'free';
-  return null;
-}
-
-function resolveMembershipPlan(user: { user_metadata?: Record<string, any>; app_metadata?: Record<string, any> }): MembershipPlan {
-  const userMeta = user.user_metadata || {};
-  const appMeta = user.app_metadata || {};
-  const candidates = [
-    appMeta.membership_plan,
-    userMeta.membership_plan,
-    appMeta.plan,
-    userMeta.plan,
-    appMeta.subscription_plan,
-    userMeta.subscription_plan,
-    appMeta.membership_tier,
-    userMeta.membership_tier,
-    appMeta.tier,
-    userMeta.tier,
-    appMeta.membership?.plan,
-    userMeta.membership?.plan,
-    appMeta.subscription?.plan,
-    userMeta.subscription?.plan,
-    appMeta.is_plus,
-    userMeta.is_plus,
-    appMeta.plus_member,
-    userMeta.plus_member,
-    appMeta.vip,
-    userMeta.vip,
-  ];
-
-  for (const candidate of candidates) {
-    const normalized = normalizeMembershipPlan(candidate);
-    if (normalized) return normalized;
-  }
-
-  const trialStartedAtRaw = appMeta.trial_started_at ?? userMeta.trial_started_at;
-  const trialStartedAtMs = typeof trialStartedAtRaw === 'string' || typeof trialStartedAtRaw === 'number'
-    ? new Date(trialStartedAtRaw).getTime()
-    : Number.NaN;
-  const trialWindowMs = 7 * 24 * 60 * 60 * 1000;
-  if (Number.isFinite(trialStartedAtMs) && trialStartedAtMs <= Date.now() && Date.now() - trialStartedAtMs < trialWindowMs) {
-    return 'plus';
-  }
-
-  return 'free';
-}
 
 /**
  * Try to keyword-match an item name against a list of bottles.
@@ -386,7 +315,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const auth = await requireSupabaseRequestAuth(req, res);
   if (!auth) return;
-  if (resolveMembershipPlan(auth.user) !== 'plus') {
+  if (!resolveMembershipState(auth.user).isPlus) {
     jsonError(res, 403, 'membership_required');
     return;
   }
@@ -405,7 +334,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const result = await decomposeTodoWithAIDiagnostics({
         title,
         lang: lang === 'en' || lang === 'it' ? lang : 'zh',
-        geminiApiKey: process.env.GEMINI_API_KEY,
       });
 
       res.status(200).json({
@@ -416,21 +344,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         provider: result.provider,
       });
       return;
-    } catch (error) {
-      console.error('[Todo Decompose API] request.failed', {
-        lang,
-        titleLength: typeof title === 'string' ? title.trim().length : 0,
-        modelZh: resolveAiRoute('todo_decompose', 'zh').model,
-        modelDefault: resolveAiRoute('todo_decompose', 'en').model,
-        hasDeepSeekKey: Boolean(process.env.DEEPSEEK_API_KEY),
-        hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
-        deepseekBase: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1',
-        geminiBase: process.env.TODO_DECOMPOSE_GEMINI_BASE_URL
-          || process.env.GEMINI_BASE_URL
-          || 'https://generativelanguage.googleapis.com/v1beta',
-        error: error instanceof Error ? error.message : String(error),
-      });
-      jsonError(res, 500, 'AI请求失败，请稍后重试', undefined, error instanceof Error ? error.message : 'Unknown error');
+    } catch {
+      console.error('[todo] generation_failed');
+      jsonError(res, 500, 'AI请求失败，请稍后重试');
       return;
     }
   }
@@ -481,13 +397,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error('Classifier API error:', {
-        status: response.status,
-        statusText: response.statusText,
-        errorLength: errorText.length,
-      });
-      jsonError(res, response.status, `AI service error: ${response.statusText}`, errorText);
+      console.error('[classify] upstream_failed', { status: response.status });
+      jsonError(res, 502, 'classification_failed');
       return;
     }
 
@@ -501,8 +412,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       data: normalized,
       raw: rawContent,
     });
-  } catch (error) {
-    console.error('Classifier API error:', error);
-    jsonError(res, 500, 'API请求出错，请稍后重试', undefined, error instanceof Error ? error.message : 'Unknown error');
+  } catch {
+    console.error('[classify] generation_failed');
+    jsonError(res, 500, 'API请求出错，请稍后重试');
   }
 }

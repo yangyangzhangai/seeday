@@ -3,7 +3,7 @@ import type { DailyPlantRecord } from '../types/plant';
 import { parsePlantRootSnapshot } from './plantRootSnapshot';
 import type { StardustMemory } from '../types/stardust';
 import { normalizeActivityType, normalizeTodoCategory } from './activityType';
-import type { Message, MessageType, MoodDescription } from '../store/useChatStore';
+import type { Message, MessageType, MoodDescription } from '../store/useChatStore.types';
 import type { Report } from '../store/useReportStore';
 import type { Todo } from '../store/useTodoStore';
 

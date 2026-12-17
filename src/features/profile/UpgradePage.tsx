@@ -2,12 +2,12 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { clearPendingCheckoutSession, finalizePendingCheckout, getPendingCheckoutSessionId, purchase } from '@payment';
+import { clearPendingCheckoutSession, finalizePendingCheckout, getPendingCheckoutSessionId, submitMembershipAction, refreshMembershipFromServer } from '../../store/membershipActions';
 import { MembershipPurchaseModal } from '../../components/membership/MembershipPurchaseModal';
-import type { MembershipPopularPlanId } from './membershipTrialEligibility';
-import { syncMembershipAfterPayment } from './membershipSync';
 
 function resolvePaymentResultKey(code: string | undefined): string {
+  if (code === 'purchase_pending') return 'upgrade_pending';
+  if (code === 'iap_account_mismatch') return 'upgrade_wrong_account';
   if (!code) return 'upgrade_error_generic';
   if (code === 'iap_client_not_ready') return 'upgrade_error_iap_not_ready';
   if (code === 'subscription_failed') return 'upgrade_error_subscription_failed';
@@ -18,18 +18,6 @@ function resolvePaymentResultKey(code: string | undefined): string {
   return 'upgrade_error_generic';
 }
 
-function resolvePaymentErrorMessage(
-  t: (key: string) => unknown,
-  code: string | undefined,
-  message: string | undefined,
-): string {
-  const detail = (message || '').trim();
-  if (detail && detail !== code) {
-    return detail;
-  }
-  return String(t(resolvePaymentResultKey(code)));
-}
-
 export const UpgradePage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -38,7 +26,7 @@ export const UpgradePage: React.FC = () => {
   const [isFinalizing, setIsFinalizing] = useState(false);
   const pageState = (location.state as {
     disableInitialAnimation?: boolean;
-    initialPlanId?: MembershipPopularPlanId;
+    initialPlanId?: 'monthly' | 'yearly';
   } | null) ?? null;
   const disableInitialAnimation = Boolean(pageState?.disableInitialAnimation);
   const initialPlanId = pageState?.initialPlanId;
@@ -56,11 +44,12 @@ export const UpgradePage: React.FC = () => {
 
         if (cancelled) return;
         if (!result.success) {
-          window.alert(resolvePaymentErrorMessage(t, result.code, result.message));
+          window.alert(t(resolvePaymentResultKey(result.code)));
           return;
         }
 
-        syncMembershipAfterPayment(result.plan);
+        await refreshMembershipFromServer();
+        if (cancelled) return;
         window.alert(t('upgrade_purchase_success'));
         navigate('/profile', { replace: true });
       } finally {
@@ -76,19 +65,18 @@ export const UpgradePage: React.FC = () => {
     };
   }, [navigate, t]);
 
-  const handlePurchase = async (planId: 'monthly' | 'yearly') => {
+  const handlePurchase = async (planId: 'monthly' | 'yearly' | 'restore') => {
     if (isSubmitting || isFinalizing) return;
     setIsSubmitting(true);
     try {
-      const paymentPlan = planId === 'yearly' ? 'annual' : 'monthly';
-      const result = await purchase(paymentPlan);
+      const result = await submitMembershipAction(planId);
+      if (!result || result.code === 'purchase_cancelled') return;
       if (!result.success) {
         if (result.code === 'payment_redirect') return;
-        window.alert(resolvePaymentErrorMessage(t, result.code, result.message));
+        window.alert(t(resolvePaymentResultKey(result.code)));
         return;
       }
-      syncMembershipAfterPayment(result.plan);
-      window.alert(t('upgrade_purchase_success'));
+      window.alert(t(planId === 'restore' ? 'upgrade_restore_success' : 'upgrade_purchase_success'));
       navigate('/profile');
     } finally {
       setIsSubmitting(false);
@@ -101,6 +89,8 @@ export const UpgradePage: React.FC = () => {
         isOpen
         onClose={() => navigate(-1)}
         onPurchase={handlePurchase}
+        busy={isSubmitting || isFinalizing}
+        onRestore={() => handlePurchase('restore')}
         ctaLabel={isSubmitting || isFinalizing ? t('upgrade_processing') : t('membership_purchase_cta')}
         disableInitialAnimation={disableInitialAnimation}
         initialPlanId={initialPlanId}

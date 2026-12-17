@@ -8,7 +8,7 @@ import type { SupportedUiLanguage } from './authLanguageHelpers';
 export type AnnotationDropRate = 'low' | 'medium' | 'high';
 export type UiLanguage = SupportedUiLanguage;
 export type MembershipPlan = 'free' | 'plus';
-export type MembershipSource = 'metadata' | 'trial' | 'temporary_unlock' | 'default_free';
+export type MembershipSource = 'metadata' | 'trial' | 'default_free';
 
 export interface UserPreferences {
   aiMode: AiCompanionMode;

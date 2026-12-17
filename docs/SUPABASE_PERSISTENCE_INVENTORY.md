@@ -12,10 +12,15 @@ Use it as the source of truth for:
 Important notes:
 
 - `docs/SUPABASE_PERSISTENCE_AUDIT.md` is outdated.
-- Membership is currently resolved from `auth.users.app_metadata` / `user_metadata`, not from a `memberships` table.
+- `src/lib/membership.ts` resolves entitlement from server-controlled `auth.users` app metadata. The account-state snapshot is for display and reconciliation.
 - "Persisted" below means "the code attempts to read/write it to Supabase". The live DB may still be missing required tables or columns.
 
 ## Quick Status
+
+2026-12-17 local verification. [SQL checks](../scripts/verify-review-sql.mjs) passed 27 assertions against synthetic roles and schema. These checks do not establish production state. [Read-only preflight](../scripts/seeday_review_preflight.sql) includes feedback privileges and ledger function grants.
+
+- [Feedback access](../scripts/user_feedback_access.sql) allows authenticated clients to submit for their own user ID only. The staff API reads via service role. Existing columns, sequences and constraints must be checked separately. Old dashboards require an upgrade.
+- Account backfill skips invalid entitlement dates and preserves existing records. Check legacy time formats and confirm any missing paid expiry with the payment provider before rollout.
 
 | Area | Store / Source | Remote target | Status | Notes |
 | --- | --- | --- | --- | --- |
@@ -92,7 +97,7 @@ Local-only pending fallback:
 
 Notes:
 
-- Membership is inferred from auth metadata aliases such as `membership_plan`, `plan`, `subscription_plan`, `is_plus`, `vip`, etc.
+- A paid plan requires `membership_plan = plus` with a future `membership_expires_at`. Otherwise a trusted `trial_started_at` grants seven days. User-editable aliases do not confer membership.
 - There is no code path that queries a `memberships` table.
 - In frontend code these values are accessed as `user.user_metadata` / `user.app_metadata`, but when you query `auth.users` in SQL the physical columns are typically `raw_user_meta_data` / `raw_app_meta_data`.
 
@@ -130,7 +135,8 @@ Used locally but not persisted as `messages` columns:
 Notes:
 
 - `stardustId` / `stardustEmoji` are represented indirectly through `stardust_memories.message_id`, not through the `messages` mapper.
-- Image files themselves go to Supabase Storage; the message row keeps the URL.
+- New avatar and message writes persist private object references. Old public references are parsed for the owner's path. `scripts/setup_seeday_images_storage.sql` sets the bucket private and restricts reads and writes by folder. Verify actual policies, legacy paths, CDN caches and old clients before rollout. See [B-07](SEEDAY_B_CODE_AUDIT.md).
+- New input metrics omit raw text, extracted mood and related IDs. The database check applies to new writes and leaves historical rows intact. AI reports in `user_feedback` include a record reference and account ID. Verify table constraints, RLS, retention and deletion.
 
 ### 3. Mood store
 

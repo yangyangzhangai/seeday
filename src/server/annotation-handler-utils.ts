@@ -1,6 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> api/README.md
-import type OpenAI from 'openai';
-import type { AnnotationPromptPackage } from './annotation-prompt-builder.js';
+import type { DeepSeekClient } from './deepseek-runtime.js';
 import type { AnnotationProvider } from './annotation-provider-runtime.js';
 import { aiChatRequestOptions } from './ai-routing.js';
 
@@ -37,10 +36,9 @@ export type PendingTodoLite = {
 };
 
 export async function callAnnotationLLM(
-  client: OpenAI,
+  client: DeepSeekClient,
   params: AnnotationLLMCallParams,
 ): Promise<AnnotationLLMCallResult> {
-  if (params.provider === 'deepseek') {
     const completion = await client.chat.completions.create({
       model: params.model,
       messages: [
@@ -59,42 +57,6 @@ export async function callAnnotationLLM(
       responseId: completion.id,
       finishReason: completion.choices?.[0]?.finish_reason,
     };
-  }
-
-  const response = await client.responses.create({
-    model: params.model,
-    instructions: params.instructions,
-    input: params.input,
-    store: false,
-    temperature: params.temperature,
-    max_output_tokens: params.maxOutputTokens,
-  });
-
-  return {
-    outputText: response.output_text || '',
-    usage: response.usage,
-    responseId: response.id,
-  };
-}
-
-export function buildPromptDebugPayload(
-  promptPackage: AnnotationPromptPackage | undefined,
-  includePromptDebug: boolean,
-): {
-  debugPromptPackage?: {
-    model: string;
-    systemPrompt: string;
-    userPrompt: string;
-  };
-} {
-  if (!includePromptDebug || !promptPackage) return {};
-  return {
-    debugPromptPackage: {
-      model: promptPackage.model,
-      systemPrompt: promptPackage.instructions,
-      userPrompt: promptPackage.input,
-    },
-  };
 }
 
 function toTimestampMs(raw: unknown): number | null {

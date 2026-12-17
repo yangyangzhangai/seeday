@@ -7,7 +7,7 @@ import { readLocalDataOwner } from './authLocalOwnerHelpers';
 import { patchUserMetadata } from './authMetadataQueue';
 import { ensureTodayLoginDayInCloud, normalizeLoginDays } from './authProfileCloudStore';
 import { DEFAULT_PREFERENCES } from './authPreferenceHelpers';
-import type { AnnotationDropRate, MembershipPlan, MembershipState, UserPreferences } from './authStoreTypes';
+import type { AnnotationDropRate, MembershipState, UserPreferences } from './authStoreTypes';
 import { useChatStore } from './useChatStore';
 import { rehydrateAllDomainPersistStores } from './domainPersistHydration';
 import { useFocusStore } from './useFocusStore';
@@ -38,16 +38,11 @@ const ANNOTATION_DAILY_LIMIT_BY_DROP_RATE: Record<AnnotationDropRate, number> = 
   medium: 5,
   high: 8,
 };
-const MEMBERSHIP_TEMPORARY_UNLOCK_ENABLED = false;
 const PLUS_ANNOTATION_DAILY_LIMIT = 9999;
 const IOS_OAUTH_REDIRECT_URL = (import.meta.env.VITE_IOS_OAUTH_REDIRECT_URL || 'com.seeday.app://auth/callback').trim();
-const PLUS_PLAN_ALIASES = new Set(['plus', 'pro', 'premium', 'vip', 'member', 'paid', 'true', '1', 'yes']);
-const FREE_PLAN_ALIASES = new Set(['free', 'basic', 'trial', 'none', 'false', '0', 'no']);
 const DOMAIN_REFRESH_CONCURRENCY = 2;
 
-export const DEFAULT_MEMBERSHIP_STATE: MembershipState = MEMBERSHIP_TEMPORARY_UNLOCK_ENABLED
-  ? { plan: 'plus', isPlus: true, source: 'temporary_unlock' }
-  : { plan: 'free', isPlus: false, source: 'default_free' };
+export const DEFAULT_MEMBERSHIP_STATE: MembershipState = { plan: 'free', isPlus: false, source: 'default_free' };
 
 function toLocalDateStr(ts: number): string {
   const d = new Date(ts);
@@ -299,18 +294,6 @@ export async function ensureTodayLoginDay(user: any): Promise<any> {
   };
 }
 
-function normalizeMembershipPlan(raw: unknown): MembershipPlan | null {
-  if (typeof raw === 'boolean') {
-    return raw ? 'plus' : 'free';
-  }
-  if (typeof raw !== 'string') return null;
-  const normalized = raw.trim().toLowerCase();
-  if (!normalized) return null;
-  if (PLUS_PLAN_ALIASES.has(normalized)) return 'plus';
-  if (FREE_PLAN_ALIASES.has(normalized)) return 'free';
-  return null;
-}
-
 export function resolveOAuthRedirectUrl(): string {
   const isValidAbsoluteUrl = (value: string): boolean => {
     try {
@@ -334,59 +317,7 @@ export function resolveOAuthRedirectUrl(): string {
   return '';
 }
 
-export function resolveMembershipState(
-  user: { user_metadata?: Record<string, any>; app_metadata?: Record<string, any> } | null | undefined,
-  options?: { temporaryUnlockEnabled?: boolean; nowMs?: number },
-): MembershipState {
-  const temporaryUnlockEnabled = options?.temporaryUnlockEnabled ?? MEMBERSHIP_TEMPORARY_UNLOCK_ENABLED;
-  const nowMs = options?.nowMs ?? Date.now();
-  const userMeta = user?.user_metadata || {};
-  const appMeta = user?.app_metadata || {};
-  const membershipCandidates = [
-    appMeta.membership_plan,
-    userMeta.membership_plan,
-    appMeta.plan,
-    userMeta.plan,
-    appMeta.subscription_plan,
-    userMeta.subscription_plan,
-    appMeta.membership_tier,
-    userMeta.membership_tier,
-    appMeta.tier,
-    userMeta.tier,
-    appMeta.membership?.plan,
-    userMeta.membership?.plan,
-    appMeta.subscription?.plan,
-    userMeta.subscription?.plan,
-    appMeta.is_plus,
-    userMeta.is_plus,
-    appMeta.plus_member,
-    userMeta.plus_member,
-    appMeta.vip,
-    userMeta.vip,
-  ];
-  for (const candidate of membershipCandidates) {
-    const plan = normalizeMembershipPlan(candidate);
-    if (plan) {
-      return {
-        plan,
-        isPlus: plan === 'plus',
-        source: 'metadata',
-      };
-    }
-  }
-  const trialStartedAtRaw = appMeta.trial_started_at ?? userMeta.trial_started_at;
-  const trialStartedAtMs = typeof trialStartedAtRaw === 'string' || typeof trialStartedAtRaw === 'number'
-    ? new Date(trialStartedAtRaw).getTime()
-    : Number.NaN;
-  const trialWindowMs = 7 * 24 * 60 * 60 * 1000;
-  if (Number.isFinite(trialStartedAtMs) && trialStartedAtMs <= nowMs && nowMs - trialStartedAtMs < trialWindowMs) {
-    return { plan: 'plus', isPlus: true, source: 'trial' };
-  }
-  if (temporaryUnlockEnabled) {
-    return { plan: 'plus', isPlus: true, source: 'temporary_unlock' };
-  }
-  return { plan: 'free', isPlus: false, source: 'default_free' };
-}
+export { resolveMembershipState } from '../lib/membership';
 
 function normalizeDailyGoalDate(raw: unknown): string {
   if (typeof raw !== 'string') return '';

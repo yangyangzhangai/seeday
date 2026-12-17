@@ -121,7 +121,7 @@ function sanitizeVisibleAnniversaries(raw: unknown): UserProfileV2['anniversarie
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
     .filter((item) => typeof item.label === 'string' && item.label.trim().length > 0)
     .filter((item) => typeof item.date === 'string' && item.date.length > 0)
-    .map((item) => ({
+    .map((item): NonNullable<UserProfileV2['anniversariesVisible']>[number] => ({
       id: typeof item.id === 'string' && item.id ? item.id : `ann-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       label: String(item.label),
       date: String(item.date),
@@ -137,7 +137,7 @@ function sanitizeHiddenMoments(raw: unknown): UserProfileV2['hiddenMoments'] {
   const validItems = raw
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
     .filter((item) => typeof item.title === 'string' && typeof item.date === 'string' && typeof item.summary === 'string')
-    .map((item) => ({
+    .map((item): NonNullable<UserProfileV2['hiddenMoments']>[number] => ({
       id: typeof item.id === 'string' && item.id ? item.id : `moment-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       kind: item.kind === 'first_time' || item.kind === 'highlight' || item.kind === 'lowlight' || item.kind === 'milestone'
         ? item.kind

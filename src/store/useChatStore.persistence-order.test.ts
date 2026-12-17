@@ -5,7 +5,7 @@ const {
   triggerMoodDetectionMock,
   closePreviousActivityMock,
 } = vi.hoisted(() => ({
-  persistMessageToSupabaseMock: vi.fn(async () => undefined),
+  persistMessageToSupabaseMock: vi.fn(async (..._args: Parameters<typeof import('./chatActions').persistMessageToSupabase>) => undefined),
   triggerMoodDetectionMock: vi.fn(async () => undefined),
   closePreviousActivityMock: vi.fn(async (messages: unknown[]) => messages),
 }));

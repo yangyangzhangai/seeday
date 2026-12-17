@@ -6,6 +6,7 @@ const { callClassifierAPIMock } = vi.hoisted(() => ({
 
 vi.mock('../api/client', () => ({
   callClassifierAPI: callClassifierAPIMock,
+  callLiveInputTelemetryIngestAPI: vi.fn().mockResolvedValue({ success: true, skipped: true }),
   isMembershipRequiredError: (error: unknown) => error instanceof Error
     && error.message.trim().toLowerCase() === 'membership_required',
 }));

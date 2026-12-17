@@ -1,5 +1,4 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> docs/用户画像模块_需求与技术文档_v1.md
-import type OpenAI from 'openai';
 import { aiChatRequestOptions, createAiChatClient, resolveAiChatRuntime } from './ai-routing.js';
 import { z } from 'zod';
 import type {
@@ -263,7 +262,6 @@ export async function extractUserProfileFromMessages(params: {
   apiKey: string;
   model?: string;
   lang?: ExtractProfileLang;
-  openai?: OpenAI;
 }): Promise<Partial<UserProfileV2>> {
   const nowIso = new Date().toISOString();
   const trimmedMessages = params.messages
@@ -275,7 +273,7 @@ export async function extractUserProfileFromMessages(params: {
   }
 
   const runtime = resolveAiChatRuntime('profile');
-  const client = params.openai ?? createAiChatClient({ ...runtime, apiKey: params.apiKey });
+  const client = createAiChatClient({ ...runtime, apiKey: params.apiKey });
   const model = params.model?.trim() || runtime.model;
   const lang = params.lang === 'zh' || params.lang === 'it' ? params.lang : 'en';
   const prompt = buildPromptByLang(lang, nowIso, buildInputDigest(trimmedMessages));
@@ -286,7 +284,7 @@ export async function extractUserProfileFromMessages(params: {
     response_format: { type: 'json_object' },
     messages: [{ role: 'user', content: prompt }],
     temperature: 0.2,
-    max_tokens: runtime.provider === 'deepseek' ? 4096 : 1600,
+    max_tokens: 4096,
   });
 
   const rawText = completion.choices?.[0]?.message?.content || '{}';

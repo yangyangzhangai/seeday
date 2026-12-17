@@ -49,7 +49,6 @@ import { createAnnotationClient, resolveAnnotationRuntime } from './annotation-p
 import {
   buildDecomposeReadyActionLabel,
   buildDecomposeReadyContent,
-  buildPromptDebugPayload,
   callAnnotationLLM,
   type PendingTodoLite,
   shouldPreDecomposeTodo,
@@ -63,16 +62,11 @@ type AnnotationLang = 'zh' | 'en' | 'it';
 
 const MAX_REWRITE_ATTEMPTS = 1;
 const SIMILARITY_THRESHOLD = 0.15;
-const ENABLE_VERBOSE_ANNOTATION_LOGS = process.env.ANNOTATION_VERBOSE_LOGS === 'true';
 const ENABLE_CHARACTER_STATE = process.env.ANNOTATION_CHARACTER_STATE_ENABLED !== 'false';
 const LATERAL_ASSOCIATION_BASE_PROBABILITY = 0.5;
 const LATERAL_ASSOCIATION_PROBABILITY_DELTA = 0.2;
 const LATERAL_ASSOCIATION_MIN_PROBABILITY = 0.3;
 const LATERAL_ASSOCIATION_MAX_PROBABILITY = 0.7;
-
-function logAnnotationDebug(_stage: string, _payload: Record<string, unknown>): void {
-  if (!ENABLE_VERBOSE_ANNOTATION_LOGS) return;
-}
 
 function normalizeAnnotationLang(lang: unknown): AnnotationLang {
   if (typeof lang !== 'string') return 'zh';
@@ -162,7 +156,6 @@ async function resolveLateralAssociationInstruction(params: {
     characterId: params.characterId,
     state: sampled.nextState,
   });
-
 
   void reportNarrativeTelemetry({
     userId: params.userId,
@@ -303,15 +296,6 @@ async function resolveNarrativeEvent(params: {
   };
 }
 
-async function withElapsed<T>(task: Promise<T>): Promise<{ value: T; elapsedMs: number }> {
-  const startedAt = Date.now();
-  const value = await task;
-  return {
-    value,
-    elapsedMs: Date.now() - startedAt,
-  };
-}
-
 /**
  * Vercel Serverless Function - Annotation API
  * 调用多 provider 模型生成 AI 批注（气泡）
@@ -329,8 +313,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!requireMethod(req, res, 'POST')) return;
   if (!(await requireSupabaseAiConsent(req, res))) return;
 
-  const { eventType, eventData, userContext, lang = 'zh', aiMode, debugPrompts } = req.body;
-  const includePromptDebug = debugPrompts === true || process.env.ANNOTATION_PROMPT_DEBUG === 'true';
+  const { eventType, eventData, userContext, lang = 'zh', aiMode } = req.body;
+
   const resolvedLang = normalizeAnnotationLang(lang);
   const resolvedAiMode = aiMode ? normalizeAiCompanionMode(aiMode) : undefined;
   const lateralCharacterId = normalizeCharacterId(resolvedAiMode);
@@ -343,49 +327,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
 
-  const debugCharacterState = {
-    enabled: ENABLE_CHARACTER_STATE,
-    text: ENABLE_CHARACTER_STATE ? String(userContext?.characterStateText || '').trim() : '',
-    meta: userContext?.characterStateMeta,
-  };
-
-  logAnnotationDebug('request.received', {
-    eventType,
-    eventData,
-    userContext,
-    lang,
-    resolvedLang,
-    requestedAiMode: aiMode || 'none',
-    resolvedAiMode: resolvedAiMode || 'fallback',
-    debugPrompts,
-    includePromptDebug,
-  });
-
   const defaultSet = getDefaultAnnotations(resolvedLang);
   const routeModel = getModel(resolvedLang);
   const runtime = resolveAnnotationRuntime(routeModel, resolvedLang);
 
   if (!runtime.apiKey) {
     const defaultAnnotation = defaultSet[eventType] || defaultSet.activity_completed;
-    logAnnotationDebug('response.no_key_fallback', {
-      provider: runtime.provider,
-      model: routeModel,
-      response: {
-        ...defaultAnnotation,
-        displayDuration: 8000,
-        source: 'default',
-        reason: 'no_key',
-      },
-    });
     res.status(200).json({
       ...defaultAnnotation,
       displayDuration: 8000,
       source: 'default',
       reason: 'no_key',
-      debugProvider: runtime.provider,
-      debugModel: routeModel,
-      debugAiMode: resolvedAiMode || 'fallback',
-      debugCharacterState,
     });
     return;
   }
@@ -410,16 +362,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const longitude = typeof userContext?.longitude === 'number' ? userContext.longitude : undefined;
 
   const [weatherResult, airQualityResult] = await Promise.all([
-    withElapsed(fetchWeatherSnapshot({ latitude, longitude, timeoutMs: 800 })),
-    withElapsed(fetchAirQualitySnapshot({ latitude, longitude, timeoutMs: 800 })),
+    fetchWeatherSnapshot({ latitude, longitude, timeoutMs: 800 }),
+    fetchAirQualitySnapshot({ latitude, longitude, timeoutMs: 800 }),
   ]);
 
-  const weatherContext = buildWeatherContext(weatherResult.value);
+  const weatherContext = buildWeatherContext(weatherResult);
   const weatherAlerts = buildWeatherAlerts({
-    weather: weatherResult.value,
-    airQuality: airQualityResult.value,
+    weather: weatherResult,
+    airQuality: airQualityResult,
   });
-
 
   const sharedEventSummary = (eventData.summary || eventData.content || eventData.mood || JSON.stringify(eventData).slice(0, 50))
     .replace(/\s+/g, ' ')
@@ -441,30 +392,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     narrativeScore: narrativeContext.currentScore,
   });
   const associationInstruction = lateralAssociation.associationInstruction;
-
-  logAnnotationDebug('special_modes.resolved', {
-    isSuggestionMode,
-    forceSuggestion,
-    narrative: {
-      score: Number(narrativeContext.currentScore.toFixed(3)),
-      threshold: Number(narrativeContext.adjustedThreshold.toFixed(3)),
-      triggerProbability: Number(narrativeContext.triggerProbability.toFixed(3)),
-      isLowDensity: narrativeContext.isLowDensity,
-      blockedReason: narrativeContext.blockedReason,
-      triggeredEventType: narrativeContext.narrativeEvent?.eventType,
-      triggeredEventId: narrativeContext.narrativeEvent?.eventId,
-      instruction: narrativeContext.narrativeEvent?.instruction,
-    },
-    lateralAssociation: {
-      score: Number(narrativeContext.currentScore.toFixed(3)),
-      probability: Number(lateralAssociation.probability.toFixed(3)),
-      triggered: lateralAssociation.triggered,
-      associationType: lateralAssociation.associationType,
-      originType: lateralAssociation.originType,
-      toneTag: lateralAssociation.toneTag,
-      instruction: lateralAssociation.associationInstruction,
-    },
-  });
 
   if (isSuggestionMode) {
     let suggestionPromptPackage: AnnotationPromptPackage | undefined;
@@ -508,12 +435,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           narrativeEventInstruction,
       });
       suggestionPromptPackage = promptPackage;
-      logAnnotationDebug('prompt.suggestion.built', {
-        provider: runtime.provider,
-        model: promptPackage.model,
-        systemPrompt: promptPackage.instructions,
-        userPrompt: promptPackage.input,
-      });
 
       const llmResponse = await callAnnotationLLM(annotationClient, {
         provider: runtime.provider,
@@ -528,15 +449,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
 
       const raw = removeThinkingTags(llmResponse.outputText || '').trim();
-      logAnnotationDebug('llm.suggestion.raw_output', {
-        provider: runtime.provider,
-        model: promptPackage.model,
-        finishReason: llmResponse.finishReason,
-        outputText: llmResponse.outputText || '',
-        outputTextAfterThinkingTagRemoval: raw,
-        usage: llmResponse.usage,
-        responseId: llmResponse.responseId,
-      });
       const parsedPayload = extractSuggestionPayload(raw);
 
       if (parsedPayload) {
@@ -561,7 +473,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               const steps = await decomposeTodoWithAI({
                 title: targetTodo.title,
                 lang: resolvedLang,
-                geminiApiKey: process.env.GEMINI_API_KEY,
               });
               if (steps.length > 0) {
                 normalizedSuggestion.decomposeReady = true;
@@ -570,20 +481,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 normalizedSuggestion.actionLabel = buildDecomposeReadyActionLabel(resolvedLang);
                 finalContent = buildDecomposeReadyContent(resolvedLang, targetTodo.title, steps.length);
               }
-            } catch (decomposeError) {
-              if (ENABLE_VERBOSE_ANNOTATION_LOGS) {
-                console.warn('[Annotation API] pre-decompose failed, fallback to normal suggestion', decomposeError);
-              }
+            } catch {
+              // The original suggestion is still usable without the optional steps.
             }
           }
         }
-
-        logAnnotationDebug('response.suggestion.ai', {
-          content: finalContent,
-          suggestion: normalizedSuggestion,
-          source: resolvedSuggestion.usedFallback ? 'default' : 'ai',
-          displayDuration: normalizedSuggestion ? 15000 : 8000,
-        });
 
         res.status(200).json({
           content: finalContent,
@@ -594,10 +496,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             ...narrativeContext.narrativeEvent,
             isTriggeredReply: true,
           } : undefined,
-          debugAiMode: resolvedAiMode || 'fallback',
-          debugCharacterState,
+
           suggestion: normalizedSuggestion,
-          ...buildPromptDebugPayload(suggestionPromptPackage, includePromptDebug),
         });
         return;
       }
@@ -611,12 +511,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             pendingTodos,
             recoveryNudge,
           });
-          logAnnotationDebug('response.suggestion.force_fallback', {
-            content: fallback.content,
-            source: 'ai',
-            fallbackSuggestion: fallback.suggestion,
-            displayDuration: 15000,
-          });
           res.status(200).json({
             content: fallback.content,
             tone: 'concerned',
@@ -626,19 +520,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               ...narrativeContext.narrativeEvent,
               isTriggeredReply: true,
             } : undefined,
-            debugAiMode: resolvedAiMode || 'fallback',
-            debugCharacterState,
+
             suggestion: fallback.suggestion,
-            ...buildPromptDebugPayload(suggestionPromptPackage, includePromptDebug),
           });
           return;
         }
-
-        logAnnotationDebug('response.suggestion.comment_only', {
-          content: finalContent,
-          source: 'ai',
-          displayDuration: 8000,
-        });
 
         res.status(200).json({
           content: finalContent,
@@ -649,17 +535,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             ...narrativeContext.narrativeEvent,
             isTriggeredReply: true,
           } : undefined,
-          debugAiMode: resolvedAiMode || 'fallback',
-          debugCharacterState,
-          ...buildPromptDebugPayload(suggestionPromptPackage, includePromptDebug),
         });
         return;
       }
-    } catch (suggestionErr) {
+    } catch {
       console.error('[Annotation API] Suggestion mode error:', {
         provider: runtime.provider,
         model: suggestionPromptPackage?.model,
-        error: suggestionErr instanceof Error ? suggestionErr.message : String(suggestionErr),
       });
       if (forceSuggestion) {
         const pendingTodos = (userContext?.pendingTodos || []).slice(0, 10);
@@ -679,10 +561,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             ...narrativeContext.narrativeEvent,
             isTriggeredReply: false,
           } : undefined,
-          debugAiMode: resolvedAiMode || 'fallback',
-          debugCharacterState,
+
           suggestion: fallback.suggestion,
-          ...buildPromptDebugPayload(suggestionPromptPackage, includePromptDebug),
         });
         return;
       }
@@ -748,12 +628,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       narrativeEventInstruction,
     });
     annotationPromptPackage = promptPackage;
-    logAnnotationDebug('prompt.annotation.built', {
-      provider: runtime.provider,
-      model: promptPackage.model,
-      systemPrompt: promptPackage.instructions,
-      userPrompt: promptPackage.input,
-    });
 
     const llmResponse = await callAnnotationLLM(annotationClient, {
       provider: runtime.provider,
@@ -766,15 +640,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       baseURL: runtime.baseURL,
     });
 
-    logAnnotationDebug('llm.annotation.raw_output', {
-      provider: runtime.provider,
-      model: promptPackage.model,
-      finishReason: llmResponse.finishReason,
-      outputText: llmResponse.outputText || '',
-      usage: llmResponse.usage,
-      responseId: llmResponse.responseId,
-    });
-
     let content: string = llmResponse.outputText;
 
     if (!content || !content.trim()) {
@@ -785,9 +650,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         displayDuration: 8000,
         source: 'default',
         reason: 'empty_content',
-        debugAiMode: resolvedAiMode || 'fallback',
-        debugCharacterState,
-        ...buildPromptDebugPayload(annotationPromptPackage, includePromptDebug),
       });
       return;
     }
@@ -805,9 +667,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         displayDuration: 8000,
         source: 'default',
         reason: 'extract_failed',
-        debugAiMode: resolvedAiMode || 'fallback',
-        debugCharacterState,
-        ...buildPromptDebugPayload(annotationPromptPackage, includePromptDebug),
       });
       return;
     }
@@ -872,10 +731,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (rewriteSimilarity < SIMILARITY_THRESHOLD && !rewriteHasDuplicateEmoji) {
             break;
           }
-        } catch (rewriteError) {
+        } catch {
           console.warn('[Annotation API] 重写请求失败，保留首稿', {
             attempt,
-            error: rewriteError instanceof Error ? rewriteError.message : String(rewriteError),
           });
         }
       }
@@ -898,9 +756,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         displayDuration: 8000,
         source: 'default',
         reason: 'duplicate_or_emoji_repeated',
-        debugAiMode: resolvedAiMode || 'fallback',
-        debugCharacterState,
-        ...buildPromptDebugPayload(annotationPromptPackage, includePromptDebug),
       });
       return;
     }
@@ -915,14 +770,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // 如果 AI 忘记加 emoji，补上该 eventType 专属的兜底 emoji
     content = ensureEmoji(content, fallbackEmoji);
 
-    logAnnotationDebug('response.annotation.ai', {
-      content,
-      tone,
-      source: 'ai',
-      displayDuration: 8000,
-      narrativeEvent: narrativeContext.narrativeEvent,
-    });
-
     res.status(200).json({
       content,
       tone,
@@ -932,15 +779,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ...narrativeContext.narrativeEvent,
         isTriggeredReply: true,
       } : undefined,
-      debugAiMode: resolvedAiMode || 'fallback',
-      debugCharacterState,
-      ...buildPromptDebugPayload(annotationPromptPackage, includePromptDebug),
     });
   } catch (error) {
     console.error('Annotation API error:', {
       provider: runtime.provider,
       model: annotationPromptPackage?.model,
-      error: error instanceof Error ? error.message : String(error),
     });
     const defaultAnnotation = defaultSet[eventType] || defaultSet.activity_completed;
     res.status(200).json({
@@ -948,9 +791,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       displayDuration: 8000,
       source: 'default',
       reason: 'exception',
-      debugAiMode: resolvedAiMode || 'fallback',
-      debugCharacterState,
-      ...buildPromptDebugPayload(annotationPromptPackage, includePromptDebug),
     });
   }
 }

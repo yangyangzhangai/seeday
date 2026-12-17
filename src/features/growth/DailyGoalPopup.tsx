@@ -38,8 +38,8 @@ export const DailyGoalPopup = ({ onClose }: Props) => {
         const { user: updatedUser } = await patchUserMetadata({
           daily_goal: text,
           daily_goal_date: goalDate,
-        });
-        if (updatedUser) {
+        }, user.id);
+        if (updatedUser && useAuthStore.getState().user?.id === user.id) {
           useAuthStore.setState({ user: updatedUser });
         }
       } finally {

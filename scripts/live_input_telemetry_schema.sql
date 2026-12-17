@@ -55,4 +55,11 @@ CREATE POLICY "live_input_events_delete_own"
   FOR DELETE
   USING (auth.uid() = user_id);
 
+-- Historical rows remain intact. Reject new payloads with legacy sensitive fields.
+alter table public.live_input_events drop constraint if exists seeday_minimal_input_metrics;
+alter table public.live_input_events add constraint seeday_minimal_input_metrics check (
+  raw_input is null and extracted_mood is null and related_activity_id is null
+  and message_id is null and session_id is null and not contains_mood_signal
+) not valid;
+
 COMMIT;

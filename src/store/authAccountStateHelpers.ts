@@ -149,11 +149,7 @@ export function deriveLegacyAccountState(params: {
 }): UserAccountState | null {
   const { user, userProfile, pendingProfile, membershipPlan, membershipSource, nowMs } = params;
   if (!user?.id) return null;
-  const trialStartedAt = typeof user.app_metadata?.trial_started_at === 'string'
-    ? user.app_metadata.trial_started_at
-    : typeof user.user_metadata?.trial_started_at === 'string'
-      ? user.user_metadata.trial_started_at
-      : null;
+  const trialStartedAt = normalizeIsoString(user.app_metadata?.trial_started_at);
   const trialEndsAt = trialStartedAt
     ? new Date(new Date(trialStartedAt).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString()
     : null;
@@ -290,12 +286,20 @@ export function resolveEffectiveAccountState(params: {
   const base = cloudState ?? fallbackState ?? pendingState ?? null;
   if (!base) return null;
   let merged = mergeAccountState(fallbackState ?? null, base);
+  if (cloudState && fallbackState?.aiConsentUpdatedAt &&
+      (!cloudState.aiConsentUpdatedAt || fallbackState.aiConsentUpdatedAt > cloudState.aiConsentUpdatedAt)) {
+    merged = mergeAccountState(merged, resolvePendingAiConsent(cloudState, fallbackState));
+  }
   if (cloudState && pendingState) {
     merged = mergeAccountState(merged, resolveOnboardingConflict(cloudState, pendingState));
     merged = mergeAccountState(merged, resolvePendingAiConsent(cloudState, pendingState));
     return merged;
   }
   if (pendingState) {
+    if (fallbackState?.aiConsentUpdatedAt && (!pendingState.aiConsentUpdatedAt ||
+        fallbackState.aiConsentUpdatedAt > pendingState.aiConsentUpdatedAt)) {
+      return mergeAccountState(pendingState, fallbackState);
+    }
     return mergeAccountState(merged, pendingState);
   }
   return merged;

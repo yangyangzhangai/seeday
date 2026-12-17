@@ -1,10 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Crown, Lock } from 'lucide-react';
-import { purchase } from '@payment';
-import { useAuthStore } from '../../../store/useAuthStore';
-import { isEligibleForMembershipTrial } from '../membershipTrialEligibility';
-import { syncMembershipAfterPayment } from '../membershipSync';
+import { useNavigate } from 'react-router-dom';
 
 const MEMBERSHIP_PURPLE = '#a855f7';
 const MEMBERSHIP_PURPLE_DEEP = '#9333ea';
@@ -22,7 +19,6 @@ export const MEMBERSHIP_FEATURES = [
   { labelKey: 'membership_feat_mood_ai', free: false },
   { labelKey: 'membership_feat_star_bottle_ai', free: false },
   { labelKey: 'membership_feat_ai_memory', free: false },
-  { labelKey: 'membership_feat_yearly_report', free: false },
 ];
 
 interface Props {
@@ -31,55 +27,7 @@ interface Props {
 
 export const MembershipCard: React.FC<Props> = ({ isPlus }) => {
   const { t } = useTranslation();
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const user = useAuthStore((state) => state.user);
-  const showTrialCta = isEligibleForMembershipTrial(user, isPlus);
-
-  const resolvePaymentErrorMessage = (code: string | undefined, message: string | undefined): string => {
-    const detail = (message || '').trim();
-    if (detail && detail !== code) {
-      return detail;
-    }
-
-    const errorKey = !code
-      ? 'upgrade_error_generic'
-      : code === 'iap_client_not_ready'
-        ? 'upgrade_error_iap_not_ready'
-        : code === 'subscription_failed'
-          ? 'upgrade_error_subscription_failed'
-          : code === 'activate_failed'
-            ? 'upgrade_error_activate_failed'
-            : code === 'restore_failed'
-              ? 'upgrade_error_restore_failed'
-              : code === 'stripe_not_ready'
-                ? 'upgrade_error_stripe_not_ready'
-                : code === 'stripe_not_supported'
-                  ? 'upgrade_error_stripe_not_supported'
-                  : 'upgrade_error_generic';
-    return t(errorKey);
-  };
-
-  const handleDirectUpgrade = async () => {
-    if (isSubmitting) return;
-    setIsSubmitting(true);
-    try {
-      const result = await purchase('monthly');
-      if (!result.success) {
-        if (result.code === 'payment_redirect') {
-          return;
-        }
-        window.alert(resolvePaymentErrorMessage(result.code, result.message));
-        return;
-      }
-
-      // Do not block UI on full auth re-initialization after successful native purchase.
-      // Apply optimistic membership immediately, then reconcile from server in background.
-      syncMembershipAfterPayment(result.plan);
-      window.alert(t('upgrade_purchase_success'));
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  const navigate = useNavigate();
 
   return (
     <div
@@ -172,21 +120,16 @@ export const MembershipCard: React.FC<Props> = ({ isPlus }) => {
 
         {!isPlus ? (
           <button
-            onClick={() => { void handleDirectUpgrade(); }}
-            disabled={isSubmitting}
+            onClick={() => navigate('/upgrade')}
             className="app-body relative min-h-[44px] w-full overflow-hidden rounded-[50px] py-[11px] font-extrabold transition-all active:scale-[0.97]"
             style={{
               background: 'linear-gradient(130deg, rgba(147,51,234,0.56) 0%, rgba(168,85,247,0.5) 58%, rgba(236,72,153,0.48) 100%)',
               boxShadow: '0 4px 12px rgba(168,85,247,0.14)',
               color: 'rgba(248,250,255,0.94)',
               border: '0.5px solid rgba(255,255,255,0.84)',
-              opacity: isSubmitting ? 0.7 : 1,
-              cursor: isSubmitting ? 'not-allowed' : 'pointer',
             }}
           >
-            {isSubmitting
-              ? t('upgrade_processing')
-              : (showTrialCta ? t('profile_upgrade_trial') : t('profile_upgrade'))}
+            {t('profile_upgrade')}
           </button>
         ) : (
           <div className="flex w-full items-center justify-center gap-1.5">

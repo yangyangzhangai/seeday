@@ -130,7 +130,7 @@ export const ReportPage = () => {
     // Today and future days: calendar cannot view or generate.
     if (isSameDay(value, today) || isFutureDiaryDate(value, today)) return;
 
-    // Best-effort: load messages so ActivityRecordsView & mood chart work.
+    // Best-effort: load messages for diary details and mood charts.
     // Network errors are swallowed — they must not block opening the diary.
     try {
       await loadMessagesForDateRange(startOfDay(value), endOfDay(value));

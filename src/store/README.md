@@ -74,7 +74,8 @@
 - `useReportStore.generateAIDiary()` now branches by membership: Plus -> full AI diary (`aiAnalysis`), Free -> teaser copy (`teaserText`) for blur-lock upgrade UI.
 - metadata 并发写已串行化：新增 `authMetadataQueue.ts`，`updateLanguagePreference/updateAvatar/updatePreferences` 及迁移写入统一走 `patchUserMetadata(...)`；画像与登录日期已拆到业务表，减少 `user_metadata` 覆盖竞争和 JWT 体积。
 - 账号生命周期状态已开始从零散 metadata/profile/local flag 收口到 `user_account_state`：`useAuthStore` 现在维护 `accountState`，路由守卫优先读取 `onboarding_status`，本地仅保留 user-scoped pending account-state 作为离线/写云失败兜底；冲突策略为“completed/skipped 不回退，未完成时取进度更靠后的 step”。
-- 第三方 AI 明示同意也复用 `user_account_state`：`updateAiConsent()` 写入 status/version/granted/updated/withdrawn 时间。授予同意必须先成功写云才会在本地生效；拒绝/撤回则立即在本地失败关闭并保留 pending cloud write，避免网络故障继续发送 AI 请求。
+- `updateAiConsent()` 单独写入 v2 选择。拒绝、撤回先本地生效，授予须等云端成功。按账号串行写入，普通状态更新不会重放授权或会员字段。植物另传本地许可，云端仍须独立核验。见 [B-09](../../docs/SEEDAY_B_CODE_AUDIT.md)。
+- `accountSession.ts` 以账号和会话代次隔离异步结果。登录不处理旧删号标记。`feedbackActions.ts` 绑定反馈来源及账号。`membershipActions.ts` 协调购买、恢复和到期时的偏好与批注限制。
 - `useMoodStore.fetchMoods()` 改为 cloud + local merge（云端覆盖同 ID，本地独有保留），避免前后台拉取覆盖在途心情写入。
 - `useAnnotationStore.fetchAnnotations()` 改为 cloud + local pending 合并，且 `todayStats.events` 上限从 400 下调到 150。
 - `useAnnotationStore` 持久化新增双重裁剪：`annotations` 仅保留最近 30 天（本地未同步项例外），`characterStateTracker` 仅保留最近 7 天/未过期效果，hydration 时也会再次防御性裁剪。
@@ -84,13 +85,15 @@
 - `useRealtimeSync` 已按高频/低频拆为双通道：`messages+moods` 走 `user-sync-hf-*`，其余 domain 走 `user-sync-lf-*`，降低单通道故障对聊天实时感的影响。
 - 全域 persist key 已统一收口到 `src/store/persistKeys.ts` 的 `seeday:v1:<domain>`，各 store 在 hydration 时会一次性迁移旧 key，并在 `clearLocalDomainStores()` 中统一清理，降低跨账号残留风险。
 - `useAuthStore.initialize()` 现按各 domain store 的 `lastFetchedAt` 做 60 秒新鲜度门控；本地缓存足够新时跳过重复拉云，仅保留本地恢复、pending push 与 realtime 增量更新。
-- `useOutboxStore` 已作为全局 write-behind 队列落地：持久化 key 为 `seeday:v1:outbox`，当前承接 `chat.upsert` / `mood.upsert` / `focus.insert` / `report.upsert` / `annotation.insert` / `annotation.outcome` / `plant.directionOrder` 七类写失败补推；自动重试改为“连续失败 3 次进入 1 小时 cooldown”，避免前台反复出现保存闪烁。
+- `useOutboxStore` 按作用域保存待重试写入，覆盖消息、心情、专注、报告、批注和反馈结果、待办删除、植物方向、图片补传、偏好及提醒响应。连续失败 3 次进入一小时冷却。并发刷新期间同一任务只执行一次，跨会话停止本批并放弃旧状态回写。
+- `patchUserMetadata(patch, owner)` 在排队前绑定发起账号，执行前后验证身份和会话，不再保留跨请求资料副本。每日目标、语言、头像、位置、名称、偏好和迁移均传入 owner。
+- `loadFeedbackDashboard(owner)` 在读反馈前后检查会话。视图按账号重新挂载。仅管理员服务端接口可读，权限见 [API 说明](../../api/README.md)。
 - 提醒回执写云失败会进入 `reminder.response` outbox；相同 occurrence 只保留最新一条，联网、前台恢复或手动重试时以 `(user_id, occurrence_key)` 幂等 upsert。
 - `annotation.insert` outbox 重试使用 `upsert(onConflict: id)`，因此同一批注若已在云端存在会被视为同步成功，不再因 `annotations_pkey` 重复主键进入长期失败。
 - `mood.upsert` 重试与登录上云会先核验父 `messages`：本地消息、日期缓存、待补传 `chat.upsert` 或云端消息任一存在时均不会被误删；仅在云端检查完整且本地/云端均无父消息时，才清理确认孤立的 mood map 与 outbox。独立心情的 `messages.is_mood=true` 仍属于合法父消息。
 - `useChatStore` 现为新发消息接入显式 `syncState`：本地新消息先标记 `pending` 并立即展示，首次写库失败时进入 `chat.upsert` outbox；云端回拉/flush 成功后回写为 `synced`，本地仅在 `pending/failed` 时保留“云端不存在”的条目，避免把已被删除的消息误当成离线数据复活。
 - `useChatStore.endActivity()` 现也走同一套 `chat.upsert` durable sync：本地先把活动卡结束并标记为 `pending`，成功写云后改回 `synced`，失败则进入 outbox；同 ID 合并时，若本地 `pending/failed` 卡片的持久化字段已比云端更新（例如本地已结束、云端仍 `is_active=true`），则优先保留本地版本，避免首页刷新把刚结束的活动复活。
-- `useChatStore.updateMessageImage()` 现与其他聊天消息编辑共享 durable sync 语义：公开图片 URL 写入和图片清空都会先本地标记 `pending`，再通过 `chat.upsert` 落云，失败进入 outbox；本地 data URL 仅作为离线临时预览保留，必须等 `image.reupload` 产出正式 storage URL 后才会上云，避免把临时 data URL 写进 `messages.image_url(_2)` 或被静默刷新用旧云端图片覆盖回来。
+- `useChatStore.updateMessageImage()` 现与其他聊天消息编辑共享 durable sync 语义：私有图片引用写入和图片清空都会先本地标记 `pending`，再通过 `chat.upsert` 落云，失败进入 outbox；本地 data URL 仅作为离线临时预览保留，必须等 `image.reupload` 产出私有对象引用 后才会上云，避免把临时 data URL 写进 `messages.image_url(_2)` 或被静默刷新用旧云端图片覆盖回来。
 - `useChatStore.sendMessage()/sendMood()` 现保证 `messages` 与 `dateCache` 同步更新（包括“自动结束上一条活动”后的 `duration/isActive` 变化），避免提醒弹窗确认后因缓存口径不一致出现“新活动闪现后消失/上一条未自动结束”的竞态。
 - `useChatStore.sendMessage()` 现会在新活动创建前统一收口所有 ongoing 活动（不再只关闭最后一条 record），并且 `insertActivity()/updateActivity()` 会拦截与 ongoing 活动冲突的手动时间编辑，避免时间线被污染后出现双活动同时计时。
 - `useChatStore.sendMessage()` 的自动心情写云现在等待父 `messages` 写入成功或进入 `chat.upsert` 队列后再开始，避免 `moods.message_id` 抢先写入触发外键失败；自动心情语言按输入文字推断，不再沿用界面语言。
@@ -99,7 +102,7 @@
 - `useChatStore` 新增首页活动“手滑误触结束”缓冲层：`pendingManualEnds` 为非持久化的 3 秒待确认结束态，仅聊天首页时间线消费；倒计时内再次点击可取消，超时后才真正调用 `endActivity()` 并触发 todo/星星/annotation 等副作用。
 - 会员 AI 分类分层（2026-04）已接入 `useChatStore`：Free 路径仅本地规则（不触发 `/api/classify`）；Plus 路径按 messageId 复用单次 classify 结果（`kind/activity_type/mood_type/matched_bottle/confidence`），`mood_type` 在无手动覆盖时回写 mood store。
 - 星星判定策略已收敛：`todo_link` 优先；Free 仅关键词兜底；Plus 优先 `matched_bottle` 后再关键词兜底。
-- 会员分类最小埋点已接入 live-input telemetry reasons：`user_plan/classification_path/ai_called/ai_result_kind/bottle_match_source`（含 `membership_classification` 标记）。
+- 输入统计默认关闭，按账号和设备单独选择。开启后只传长度、分类、置信度和限定标签，纠正只传长度与前后类别。仍关联登录账号。
 - `useTodoStore.refineTodoCategoryWithAI()` 已接入 Plus 路径统一 classify 结果消费（读取 `data.activity_type`），Free 用户不触发该 AI 分类调用。
 - `usePlantStore.setDirectionOrder()` 现改为真正 local-first durable：方向配置先本地生效并刷新根系预览，云端写失败时自动进入 `plant.directionOrder` outbox，待联网/前台恢复/重新初始化时补推，不再因为首次写失败而回退本地选择。
 - `useTodoStore.deleteTodo()` 现对一次性/重复待办删除补上 durable fallback：本地仍先移除并记录 `pendingDeletedTodoIds`，但若云端软删除因无 session、网络抖动或 0-row 未命中而未真正落库，会自动写入 `todo.delete` outbox；`fetchTodos()` 在拉云前会先 flush 队列，并在最终合并云端结果时再次读取最新 tombstone，避免 in-flight refresh 把刚删掉的待办写回本地。删除父待办时会级联删除全部子待办，避免刷新后把孤儿子待办扶正成顶层任务；`fetchTodos()` 也会把历史遗留的 orphan subtrees 识别为删除对象并入队 durable cloud delete，而不是清空 `parentId`。`useRealtimeSync` 对 tombstoned todo 的晚到 `INSERT/UPDATE` 也会直接忽略，避免删除后立即/切后台刷新后被 realtime 重新显示。
@@ -110,7 +113,7 @@
 - `useAuthStore` 的长期画像开关与语言切换也改成 local-first：先更新本地 UI，再后台写云端；画像开关写 `user_profiles`，语言仍写 Auth metadata。Profile 面板不再因为后台同步而闪出“Saving...”。
 - `useAuthStore` 的 onboarding 守卫现改为 `user_account_state` 优先：主判断读取 `accountState.onboardingStatus`；`userProfileV2.onboardingCompleted` 与旧 `seeday_onboarded_*` 本地标记只作为迁移/冷启动 fallback，避免 Google/Apple OAuth 新账号绕过 onboarding 或云端写失败后反复被送回引导。
 - `useAuthStore` 的 profile 刷新兜底按用户 ID 隔离：仅同一账号的 metadata/session 刷新可暂时保留内存中的 `userProfileV2`；初始化或认证事件切换到其他账号时必须丢弃旧 profile，避免继承上一账号的 onboarding 完成状态。
-- 头像链路现收口为“cloud profile + Auth metadata + user-scoped local cache”三层协同：`updateAvatar()` 先本地乐观显示裁剪结果，再写 `user_profiles.avatar_url`，并把最终 public URL 回写到 Auth metadata；`useAuthStore.initialize()` / `SIGNED_IN` 首屏快照会优先套用最近一次 user-scoped 本地头像缓存，减少旧头像闪回和默认头像空闪，后台 `user_profiles` 拉取成功后再用云端值校正。
+- 头像链路现收口为“cloud profile + Auth metadata + user-scoped local cache”三层协同：`updateAvatar()` 先本地乐观显示裁剪结果，再写 `user_profiles.avatar_url`，并把最终私有对象引用 回写到 Auth metadata；`useAuthStore.initialize()` / `SIGNED_IN` 首屏快照会优先套用最近一次 user-scoped 本地头像缓存，减少旧头像闪回和默认头像空闪，后台 `user_profiles` 拉取成功后再用云端值校正。
 - Outbox flush 触发点已接入 `useAuthStore.initialize()`、`useNetworkSync` 的 `online` 事件、以及 `useAppForegroundRefresh` 的前台恢复，断网后的核心写操作可在重连后自动补推。
 - Outbox 失败 UI 已按 Young 极简方案落地：统一“右上角小云朵 + `重试` 文案”按钮（`CloudRetryButton`），仅在需要手动补推时展示；点击即触发 `useOutboxStore.retryNow()`，不向用户暴露技术级错误详情。
 - `usePlantStore.loadTodayData()` 对根系方向配置改为 local-first 合并：云端无数据时保留本地；云端若仅返回默认顺序且本地已有非默认自定义顺序，则保留本地，避免自定义方向被旧云端值回滚。

@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/store/useAuthStore.ts -> src/types/userProfile.ts
+import { refreshMembershipFromServer } from '../../store/membershipActions';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -415,6 +416,7 @@ const StepTrialIntro: React.FC<{ onNext: () => void; preview?: boolean }> = ({ o
     setActivating(true);
     try {
       await callActivateTrialAPI();
+      await refreshMembershipFromServer();
     } catch {
       // no-op: keep onboarding flow unblocked if trial activation request fails
     } finally {
@@ -573,6 +575,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         planSnapshot: 'free',
         planSource: 'default_free',
         deletionStatus: 'none',
+        aiConsentStatus: 'unknown',
         createdAt: nowIso,
         updatedAt: nowIso,
       }),
@@ -650,6 +653,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         planSnapshot: 'free',
         planSource: 'default_free',
         deletionStatus: 'none',
+        aiConsentStatus: 'unknown',
         createdAt: nowIso,
         updatedAt: nowIso,
       }),

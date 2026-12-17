@@ -16,19 +16,9 @@ export interface TodoDecomposeResult {
   steps: TodoDecomposeStep[];
   parseStatus: 'ok' | 'parse_failed';
   model: string;
-  provider: 'gemini' | 'deepseek';
+  provider: 'deepseek';
 }
 
-const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-const ENABLE_VERBOSE_TODO_DECOMPOSE_LOGS = process.env.TODO_DECOMPOSE_VERBOSE_LOGS === 'true';
-
-function previewText(raw: string, maxLen: number = 220): string {
-  const compact = String(raw || '').replace(/\s+/g, ' ').trim();
-  if (!compact) return '[empty]';
-  if (compact.length <= maxLen) return compact;
-  return `${compact.slice(0, maxLen)}...`;
-}
 
 const DECOMPOSE_PROMPT_ZH = `你是一个“低摩擦任务拆解助手”。
 你的唯一目标：把用户的待办拆成一组“立即可执行、操作非常具体、执行阻力很低”的小步骤。
@@ -157,19 +147,7 @@ type TodoDecomposeParams = {
   title: string;
   lang: DecomposeLang;
   model?: string;
-  geminiApiKey?: string;
 };
-
-function logDeepSeekError(model: string, response: Response, errorText: string): void {
-  if (!ENABLE_VERBOSE_TODO_DECOMPOSE_LOGS) return;
-  console.error('[Todo Decompose] provider.deepseek.error', {
-    model,
-    status: response.status,
-    statusText: response.statusText,
-    responsePreview: previewText(errorText),
-    responseRaw: errorText,
-  });
-}
 
 async function requestDeepSeekDecomposition(params: TodoDecomposeParams, model: string): Promise<string> {
   const runtime = resolveDeepSeekRuntime({ model });
@@ -191,100 +169,10 @@ async function requestDeepSeekDecomposition(params: TodoDecomposeParams, model: 
     }),
   });
   if (!response.ok) {
-    const errorText = await response.text();
-    logDeepSeekError(runtime.model, response, errorText);
-    throw new Error(`DeepSeek todo decompose failed: ${response.status} ${errorText}`);
+    throw new Error(`DeepSeek todo decompose failed: ${response.status}`);
   }
   const payload = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
   return payload.choices?.[0]?.message?.content || '';
-}
-
-function normalizeGeminiModel(model: string): string {
-  const normalized = model.trim().replace(/^models\//, '');
-  if (normalized === 'gemini2.0-flash') return 'gemini-2.0-flash';
-  if (normalized === 'gemini2.5-flash') return 'gemini-2.5-flash';
-  return normalized || DEFAULT_GEMINI_MODEL;
-}
-
-function isGeminiModelMissing(status: number, details: string): boolean {
-  const normalized = details.toLowerCase();
-  return status === 404 && (
-    normalized.includes('not_found')
-    || normalized.includes('not found')
-    || normalized.includes('no longer available')
-  );
-}
-
-async function requestGeminiOnce(
-  params: TodoDecomposeParams,
-  baseURL: string,
-  apiKey: string,
-  model: string,
-): Promise<Response> {
-  const url = `${baseURL}/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  return fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: resolvePrompt(params.lang) }] },
-      contents: [{ role: 'user', parts: [{ text: params.title.trim() }] }],
-      generationConfig: {
-        temperature: 0.5,
-        maxOutputTokens: 512,
-        responseMimeType: 'application/json',
-        thinkingConfig: { thinkingBudget: 0 },
-      },
-    }),
-  });
-}
-
-function logGeminiError(model: string, response: Response, details: string): void {
-  if (!ENABLE_VERBOSE_TODO_DECOMPOSE_LOGS) return;
-  console.error('[Todo Decompose] provider.gemini.error', {
-    model,
-    status: response.status,
-    statusText: response.statusText,
-    responsePreview: previewText(details),
-    responseRaw: details,
-  });
-}
-
-async function requestGeminiDecomposition(
-  params: TodoDecomposeParams,
-  model: string,
-): Promise<{ rawContent: string; model: string }> {
-  const apiKey = (params.geminiApiKey || process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) throw new Error('Server configuration error: Missing GEMINI_API_KEY for todo decompose');
-  const baseURL = (
-    process.env.TODO_DECOMPOSE_GEMINI_BASE_URL
-    || process.env.GEMINI_BASE_URL
-    || DEFAULT_GEMINI_BASE_URL
-  ).replace(/\/+$/, '');
-  let modelUsed = normalizeGeminiModel(model);
-  let response = await requestGeminiOnce(params, baseURL, apiKey, modelUsed);
-  if (!response.ok) {
-    const details = await response.text();
-    const fallback = normalizeGeminiModel(
-      process.env.TODO_DECOMPOSE_GEMINI_FALLBACK_MODEL || DEFAULT_GEMINI_MODEL,
-    );
-    if (modelUsed !== fallback && isGeminiModelMissing(response.status, details)) {
-      modelUsed = fallback;
-      response = await requestGeminiOnce(params, baseURL, apiKey, modelUsed);
-    } else {
-      logGeminiError(modelUsed, response, details);
-      throw new Error(`Gemini todo decompose failed: ${response.status} ${details}`);
-    }
-  }
-  if (!response.ok) {
-    const details = await response.text();
-    logGeminiError(modelUsed, response, details);
-    throw new Error(`Gemini todo decompose failed: ${response.status} ${details}`);
-  }
-  const payload = await response.json() as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const rawContent = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('') || '';
-  return { rawContent, model: modelUsed };
 }
 
 export async function decomposeTodoWithAI(params: TodoDecomposeParams): Promise<TodoDecomposeStep[]> {
@@ -293,16 +181,13 @@ export async function decomposeTodoWithAI(params: TodoDecomposeParams): Promise<
 
 export async function decomposeTodoWithAIDiagnostics(params: TodoDecomposeParams): Promise<TodoDecomposeResult> {
   const model = resolveDecomposeModel(params.lang, params.model);
-  const provider = resolveAiRoute('todo_decompose', params.lang).provider === 'gemini' ? 'gemini' : 'deepseek';
-  const result = provider === 'deepseek'
-    ? { rawContent: await requestDeepSeekDecomposition(params, model), model }
-    : await requestGeminiDecomposition(params, model);
-  const rawContent = result.rawContent;
+  const provider = 'deepseek';
+  const rawContent = await requestDeepSeekDecomposition(params, model);
   const parsed = parseResponse(rawContent);
   return {
     steps: normalizeSteps(parsed.steps),
     parseStatus: parsed.parseStatus,
-    model: result.model,
+    model,
     provider,
   };
 }

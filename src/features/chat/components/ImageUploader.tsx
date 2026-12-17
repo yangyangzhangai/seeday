@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
+import { useStoredImage } from '../../../hooks/useStoredImage';
 import React, { useRef, useState, useEffect, useImperativeHandle } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
@@ -40,6 +41,7 @@ export const ImageUploader = React.forwardRef<ImageUploaderHandle, ImageUploader
   onRemoved, compact, hideUploadWhen, hideUploadButton, openSignal, readonly, hidden,
 }, ref) => {
   const { t } = useTranslation();
+  const displayUrl = useStoredImage(imageUrl);
   const { upload, remove, uploading } = useImageUpload();
   const inputRef  = useRef<HTMLInputElement>(null);
   const imageRef  = useRef<HTMLDivElement>(null);
@@ -164,7 +166,7 @@ export const ImageUploader = React.forwardRef<ImageUploaderHandle, ImageUploader
           onClick={() => setImageTapped(v => !v)}
         >
           <img
-            src={imageUrl}
+            src={displayUrl}
             alt=""
             className={compact ? 'w-full h-20 object-cover' : 'w-full max-h-48 object-cover'}
           />
@@ -198,7 +200,7 @@ export const ImageUploader = React.forwardRef<ImageUploaderHandle, ImageUploader
             onClick={() => setLightbox(false)}
           >
             <img
-              src={imageUrl}
+              src={displayUrl}
               alt=""
               className="max-w-full max-h-[75vh] object-contain rounded-lg"
               onClick={e => e.stopPropagation()}

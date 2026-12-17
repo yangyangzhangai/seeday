@@ -121,8 +121,8 @@ function buildDiaryRetryRule(lang: 'zh' | 'en' | 'it'): string {
 
 async function requestDiaryDraft(systemPrompt: string, userPrompt: string) {
   const runtime = resolveAiChatRuntime('diary');
-  const openai = createAiChatClient(runtime);
-  const completion = await openai.chat.completions.create({
+  const client = createAiChatClient(runtime);
+  const completion = await client.chat.completions.create({
     model: runtime.model,
     ...aiChatRequestOptions(runtime.provider),
     messages: [
@@ -278,8 +278,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ? `${modePrompt}\n\nSei un life coach sintetico. In base alla ${topicIt} dell'utente, scrivi una sola frase completa di massimo 8 parole. ${behaviorRule} Restituisci solo quella frase.`
         : `${modePrompt}\n\nYou are a concise life coach. Based on the user's ${topicEn}, output one complete insight sentence of at most 8 words. ${behaviorRule} Output only that sentence.`;
     try {
-      const openai = createAiChatClient(runtime);
-      const completion = await openai.chat.completions.create({
+      const client = createAiChatClient(runtime);
+      const completion = await client.chat.completions.create({
         model: runtime.model,
         ...aiChatRequestOptions(runtime.provider),
         messages: [{ role: 'system', content: systemMsg }, { role: 'user', content: String(summary) }],
@@ -366,14 +366,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       success: true,
       content: content.trim(),
     });
-  } catch (error) {
-    console.error('Diary API error:', error);
-    jsonError(
-      res,
-      500,
-      DIARY_ERROR_MESSAGE[normalizedLang],
-      undefined,
-      error instanceof Error ? error.message : 'Unknown error',
-    );
+  } catch {
+    console.error('[diary] generation_failed');
+    jsonError(res, 500, DIARY_ERROR_MESSAGE[normalizedLang]);
   }
 }

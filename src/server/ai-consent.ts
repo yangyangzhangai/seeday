@@ -12,20 +12,19 @@ export async function readCurrentAiConsent(
   db: SupabaseClient,
   userId: string,
 ): Promise<ConsentReadResult> {
-  const { data, error } = await db
-    .from('user_account_state')
-    .select('ai_consent_status,ai_consent_version')
-    .eq('user_id', userId)
-    .maybeSingle();
+  try {
+    const { data, error } = await db
+      .from('user_account_state')
+      .select('ai_consent_status,ai_consent_version')
+      .eq('user_id', userId)
+      .maybeSingle();
 
-  if (error) return 'unavailable';
-  if (
-    data?.ai_consent_status === 'granted'
-    && data.ai_consent_version === AI_CONSENT_VERSION
-  ) {
-    return 'granted';
+    if (error) return 'unavailable';
+    return data?.ai_consent_status === 'granted' && data.ai_consent_version === AI_CONSENT_VERSION
+      ? 'granted' : 'not_granted';
+  } catch {
+    return 'unavailable';
   }
-  return 'not_granted';
 }
 
 export async function requireAiConsentForAuth(

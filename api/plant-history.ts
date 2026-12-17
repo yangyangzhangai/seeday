@@ -39,7 +39,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     .order('date', { ascending: false });
 
   if (error) {
-    jsonError(res, 500, 'Failed to fetch plant history', error.message);
+    jsonError(res, 500, 'Failed to fetch plant history');
     return;
   }
 

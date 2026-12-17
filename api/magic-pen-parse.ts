@@ -75,7 +75,7 @@ type MagicPenFailureCategory = 'model_output_invalid' | 'provider_call_failed' |
 const REQUEST_TIMEOUT_MS = 12000;
 
 function shouldDebugMagicPen(): boolean {
-  return process.env.MAGIC_PEN_DEBUG === '1' || process.env.NODE_ENV !== 'production';
+  return process.env.NODE_ENV === 'development' && process.env.MAGIC_PEN_DEBUG === '1';
 }
 
 function createTraceId(): string {
@@ -360,9 +360,7 @@ async function callProvider(
     if (isAbortError(error)) {
       return buildProviderFailure(provider, elapsedMs, 'timeout');
     }
-    return buildProviderFailure(provider, elapsedMs, 'exception', {
-      details: error instanceof Error ? error.message : 'unknown error',
-    });
+    return buildProviderFailure(provider, elapsedMs, 'exception');
   }
 }
 
@@ -520,10 +518,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       failureCategory,
       attempts,
     });
-  } catch (error) {
-    logMagicPen(traceId, 'request.exception', {
-      message: error instanceof Error ? error.message : 'Unknown error',
-    });
-    jsonError(res, 500, 'Internal server error', undefined, error instanceof Error ? error.message : 'Unknown error');
+  } catch {
+    logMagicPen(traceId, 'request.exception');
+    jsonError(res, 500, 'Internal server error');
   }
 }

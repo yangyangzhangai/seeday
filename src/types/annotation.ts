@@ -226,7 +226,6 @@ export interface SeasonContextV2 {
 export interface AnnotationRequest {
   eventType: AnnotationEventType;
   eventData: AnnotationEvent['data'];
-  debugPrompts?: boolean;
   userContext: {
     todayActivities: number;           // 活动总数
     todayDuration: number;             // 今日总时长
@@ -300,15 +299,5 @@ export interface AnnotationResponse {
     | 'exception'
     | 'suggestion_force_fallback'
     | 'duplicate_or_emoji_repeated';
-  debugAiMode?: string;
-  debugCharacterState?: {
-    enabled: boolean;
-    text: string;
-    meta?: AnnotationRequest['userContext']['characterStateMeta'];
-  };
-  debugPromptPackage?: {
-    model: string;
-    systemPrompt: string;
-    userPrompt: string;
-  };
+
 }

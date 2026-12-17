@@ -1,24 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const responsesCreateMock = vi.fn();
-const chatCompletionsCreateMock = vi.fn();
-
-vi.mock('openai', () => ({
-  default: class OpenAI {
-    apiKey?: string;
-
-    responses = {
-      create: responsesCreateMock,
-    };
-
-    chat = {
-      completions: {
-        create: chatCompletionsCreateMock,
-      },
-    };
-  },
+const chatCompletionsCreateMock = vi.hoisted(() => vi.fn());
+function reply(content: string) { return { choices: [{ message: { content } }] }; }
+vi.mock('./annotation-provider-runtime.js', async importOriginal => ({
+  ...await importOriginal<typeof import('./annotation-provider-runtime')>(),
+  createAnnotationClient: () => ({ chat: { completions: { create: chatCompletionsCreateMock } } }),
 }));
-
 vi.mock('./ai-consent', () => ({
   requireSupabaseAiConsent: vi.fn().mockResolvedValue({ user: { id: 'test-user' } }),
 }));
@@ -45,32 +32,16 @@ function createResponseMock() {
 
 describe('annotation-handler', () => {
   beforeEach(() => {
-    vi.stubEnv('AI_PROVIDER_MODE', 'legacy');
     vi.resetModules();
-    responsesCreateMock.mockReset();
     chatCompletionsCreateMock.mockReset();
-    responsesCreateMock.mockResolvedValue({
-      id: 'resp_test',
-      output_text: 'You actually did the thing today, and it counts',
-      usage: {
-        prompt_cache_hits: 0,
-        prompt_cache_misses: 1,
-      },
-    });
-    chatCompletionsCreateMock.mockResolvedValue({
-      choices: [{ message: { content: '{"steps":[]}' } }],
-    });
-    process.env.OPENAI_API_KEY = 'test-key';
+    chatCompletionsCreateMock.mockResolvedValue(reply('You actually did the thing today, and it counts'));
     process.env.DEEPSEEK_API_KEY = 'test-deepseek-key';
-    process.env.GEMINI_API_KEY = 'test-gemini-key';
-    process.env.GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
     process.env.ANNOTATION_CHARACTER_STATE_ENABLED = 'true';
   });
 
   afterEach(() => vi.unstubAllEnvs());
 
   it.each(['zh', 'en', 'it'])('routes %s annotations to non-thinking Flash by default', async (lang) => {
-    vi.stubEnv('AI_PROVIDER_MODE', 'deepseek');
     vi.stubEnv('DEEPSEEK_FLASH_MODEL', '');
     chatCompletionsCreateMock.mockResolvedValue({
       choices: [{ message: { content: lang === 'zh'
@@ -85,7 +56,6 @@ describe('annotation-handler', () => {
         recentAnnotations: [], recentMoodMessages: [], todayActivitiesList: [] },
       lang, aiMode: 'zep',
     } } as any, res as any);
-    expect(responsesCreateMock).not.toHaveBeenCalled();
     expect(chatCompletionsCreateMock).toHaveBeenCalled();
     for (const [request] of chatCompletionsCreateMock.mock.calls) {
       expect(request).toMatchObject({ model: 'deepseek-flash', thinking: { type: 'disabled' },
@@ -117,26 +87,28 @@ describe('annotation-handler', () => {
       },
     } as any, res as any);
 
-    expect(responsesCreateMock).toHaveBeenCalledTimes(1);
+    expect(chatCompletionsCreateMock).toHaveBeenCalledTimes(1);
 
-    const request = responsesCreateMock.mock.calls[0][0];
-    expect(request.store).toBe(false);
-    expect(request.instructions).toContain('You are Zep');
-    expect(request.input).not.toContain('Current holiday:');
-    expect(request.input).toContain('Season: unknown');
-    expect(request.input).toContain('Weather: unknown, unknown');
-    expect(request.input).toContain('Character current state:');
+    const request = chatCompletionsCreateMock.mock.calls[0][0];
+    expect(request.thinking).toEqual({ type: 'disabled' });
+    expect(request.messages[0].content).toContain('You are Zep');
+    expect(request.messages[1].content).not.toContain('Current holiday:');
+    expect(request.messages[1].content).toContain('Season: unknown');
+    expect(request.messages[1].content).toContain('Weather: unknown, unknown');
+    expect(request.messages[1].content).toContain('Character current state:');
     expect(request).not.toHaveProperty('previous_response_id');
     expect(res.statusCode).toBe(200);
-    expect((res.payload as { debugAiMode?: string }).debugAiMode).toBe('zep');
+    for (const key of ['debugAiMode', 'debugPromptPackage', 'debugCharacterState']) {
+      expect(res.payload).not.toHaveProperty(key);
+    }
     expect((res.payload as { source?: string }).source).toBe('ai');
   }, 10_000);
 
   it('rewrites when generated annotation is too similar to recent ones', async () => {
-    responsesCreateMock
+    chatCompletionsCreateMock
       .mockResolvedValueOnce({
         id: 'resp_initial',
-        output_text: 'You actually did the thing today, and it counts ✨',
+        choices: [{ message: { content: 'You actually did the thing today, and it counts ✨' } }],
         usage: {
           prompt_cache_hits: 0,
           prompt_cache_misses: 1,
@@ -144,7 +116,7 @@ describe('annotation-handler', () => {
       })
       .mockResolvedValueOnce({
         id: 'resp_rewrite',
-        output_text: 'You turned this page into a tiny trip, and your mind got fresh air 🌊',
+        choices: [{ message: { content: 'You turned this page into a tiny trip, and your mind got fresh air 🌊' } }],
         usage: {
           prompt_cache_hits: 0,
           prompt_cache_misses: 1,
@@ -172,11 +144,11 @@ describe('annotation-handler', () => {
       },
     } as any, res as any);
 
-    expect(responsesCreateMock).toHaveBeenCalledTimes(2);
+    expect(chatCompletionsCreateMock).toHaveBeenCalledTimes(2);
 
-    const rewriteRequest = responsesCreateMock.mock.calls[1][0];
-    expect(rewriteRequest.input).toContain('Draft to avoid:');
-    expect(rewriteRequest.input).toContain('Recent annotations:');
+    const rewriteRequest = chatCompletionsCreateMock.mock.calls[1][0];
+    expect(rewriteRequest.messages[1].content).toContain('Draft to avoid:');
+    expect(rewriteRequest.messages[1].content).toContain('Recent annotations:');
 
     expect(res.statusCode).toBe(200);
     expect((res.payload as { content?: string }).content).toContain('tiny trip');
@@ -184,9 +156,9 @@ describe('annotation-handler', () => {
   });
 
   it('parses v2 suggestion JSON when allowSuggestion is true', async () => {
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_suggestion_v2',
-      output_text: '{"mode":"suggestion","content":"Take a short walk to reset your focus 🌿","suggestion":{"type":"activity","actionLabel":"Go walk","activityName":"walk"}}',
+      choices: [{ message: { content: '{"mode":"suggestion","content":"Take a short walk to reset your focus 🌿","suggestion":{"type":"activity","actionLabel":"Go walk","activityName":"walk"}}' } }],
       usage: {
         prompt_cache_hits: 0,
         prompt_cache_misses: 1,
@@ -218,9 +190,9 @@ describe('annotation-handler', () => {
   });
 
   it('parses legacy suggestion JSON message format', async () => {
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_suggestion_legacy',
-      output_text: '{"message":"This todo is almost due, do it now ✅","type":"todo","todoId":"todo-123","todoTitle":"run 20 minutes","actionLabel":"Go run"}',
+      choices: [{ message: { content: '{"message":"This todo is almost due, do it now ✅","type":"todo","todoId":"todo-123","todoTitle":"run 20 minutes","actionLabel":"Go run"}' } }],
       usage: {
         prompt_cache_hits: 0,
         prompt_cache_misses: 1,
@@ -252,9 +224,9 @@ describe('annotation-handler', () => {
   });
 
   it('forces suggestion output when forceSuggestion is true', async () => {
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_suggestion_forced',
-      output_text: 'Take a tiny break and restart 🌿',
+      choices: [{ message: { content: 'Take a tiny break and restart 🌿' } }],
       usage: {
         prompt_cache_hits: 0,
         prompt_cache_misses: 1,
@@ -286,15 +258,15 @@ describe('annotation-handler', () => {
     expect((res.payload as { content?: string }).content).toContain('drink water');
     expect((res.payload as { source?: string }).source).toBe('default');
 
-    const request = responsesCreateMock.mock.calls[0][0];
-    expect(request.instructions).toContain('Suggestion mode');
-    expect(request.instructions).toContain('Output exactly one valid JSON object');
+    const request = chatCompletionsCreateMock.mock.calls[0][0];
+    expect(request.messages[0].content).toContain('Suggestion mode');
+    expect(request.messages[0].content).toContain('Output exactly one valid JSON object');
   });
 
   it('accepts todo suggestion when todoId resolves even if model todoTitle differs', async () => {
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_suggestion_conflict',
-      output_text: '{"mode":"suggestion","content":"Start washing clothes now 🌿","suggestion":{"type":"todo","actionLabel":"Go now","todoId":"todo-book","todoTitle":"wash clothes"}}',
+      choices: [{ message: { content: '{"mode":"suggestion","content":"Start washing clothes now 🌿","suggestion":{"type":"todo","actionLabel":"Go now","todoId":"todo-book","todoTitle":"wash clothes"}}' } }],
       usage: {
         prompt_cache_hits: 0,
         prompt_cache_misses: 1,
@@ -328,9 +300,9 @@ describe('annotation-handler', () => {
   });
 
   it('does not fallback to another todo in allowSuggestion mode when todo target is invalid', async () => {
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_suggestion_allow_invalid',
-      output_text: '{"mode":"suggestion","content":"Try washing clothes now 🌿","suggestion":{"type":"todo","actionLabel":"Go now","todoId":"todo-missing","todoTitle":"wash clothes"}}',
+      choices: [{ message: { content: '{"mode":"suggestion","content":"Try washing clothes now 🌿","suggestion":{"type":"todo","actionLabel":"Go now","todoId":"todo-missing","todoTitle":"wash clothes"}}' } }],
       usage: {
         prompt_cache_hits: 0,
         prompt_cache_misses: 1,
@@ -365,27 +337,23 @@ describe('annotation-handler', () => {
   it('pre-decomposes stale todo before returning suggestion', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('generativelanguage.googleapis.com')) {
+      if (url.includes('api.deepseek.com')) {
         return {
           ok: true,
           json: async () => ({
-            candidates: [{
-              content: {
-                parts: [{ text: '{"steps":[{"title":"Collect requirements","durationMinutes":20},{"title":"Draft outline","durationMinutes":30},{"title":"Review and finalize","durationMinutes":25}]}' }],
-              },
-            }],
+            choices: [{ message: { content: '{"steps":[{"title":"Collect requirements","durationMinutes":20},{"title":"Draft outline","durationMinutes":30},{"title":"Review and finalize","durationMinutes":25}]}' } }],
           }),
         } as Response;
       }
       return {
         ok: false,
         status: 503,
-        text: async () => 'mocked non-gemini fetch',
+        text: async () => 'unexpected upstream',
       } as Response;
     });
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_suggestion_stale',
-      output_text: '{"mode":"suggestion","content":"Try this todo now 🌿","suggestion":{"type":"todo","actionLabel":"Go now","todoId":"todo-stale","todoTitle":"Prepare project brief"}}',
+      choices: [{ message: { content: '{"mode":"suggestion","content":"Try this todo now 🌿","suggestion":{"type":"todo","actionLabel":"Go now","todoId":"todo-stale","todoTitle":"Prepare project brief"}}' } }],
       usage: {
         prompt_cache_hits: 0,
         prompt_cache_misses: 1,
@@ -426,15 +394,11 @@ describe('annotation-handler', () => {
   it('pre-decomposes stale todo when ageDays is missing but createdAt is old string', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('generativelanguage.googleapis.com')) {
+      if (url.includes('api.deepseek.com')) {
         return {
           ok: true,
           json: async () => ({
-            candidates: [{
-              content: {
-                parts: [{ text: '{"steps":[{"title":"Collect requirements","durationMinutes":20},{"title":"Draft outline","durationMinutes":30},{"title":"Review and finalize","durationMinutes":25}]}' }],
-              },
-            }],
+            choices: [{ message: { content: '{"steps":[{"title":"Collect requirements","durationMinutes":20},{"title":"Draft outline","durationMinutes":30},{"title":"Review and finalize","durationMinutes":25}]}' } }],
           }),
         } as Response;
       }
@@ -444,9 +408,9 @@ describe('annotation-handler', () => {
         text: async () => 'mocked non-gemini fetch',
       } as Response;
     });
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_suggestion_stale_created_at',
-      output_text: '{"mode":"suggestion","content":"Try this todo now 🌿","suggestion":{"type":"todo","actionLabel":"Go now","todoId":"todo-old-string","todoTitle":"Prepare project brief"}}',
+      choices: [{ message: { content: '{"mode":"suggestion","content":"Try this todo now 🌿","suggestion":{"type":"todo","actionLabel":"Go now","todoId":"todo-old-string","todoTitle":"Prepare project brief"}}' } }],
       usage: {
         prompt_cache_hits: 0,
         prompt_cache_misses: 1,
@@ -484,9 +448,9 @@ describe('annotation-handler', () => {
   });
 
   it('injects two-star reward fields for recovery nudge suggestions', async () => {
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_recovery',
-      output_text: '{"mode":"suggestion","content":"Let\'s restart gently today ⭐","suggestion":{"type":"todo","actionLabel":"Start now","todoId":"todo-1","todoTitle":"Run 20 minutes"}}',
+      choices: [{ message: { content: '{"mode":"suggestion","content":"Let\'s restart gently today ⭐","suggestion":{"type":"todo","actionLabel":"Start now","todoId":"todo-1","todoTitle":"Run 20 minutes"}}' } }],
       usage: {
         prompt_cache_hits: 0,
         prompt_cache_misses: 1,
@@ -528,9 +492,9 @@ describe('annotation-handler', () => {
   });
 
   it('keeps recovery suggestion target aligned even if model returns unrelated activity', async () => {
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_recovery_mismatch',
-      output_text: '{"mode":"suggestion","content":"Normally one star, but today if you recover coding you get two stars ⭐","suggestion":{"type":"activity","actionLabel":"Go organize album","activityName":"organize album"}}',
+      choices: [{ message: { content: '{"mode":"suggestion","content":"Normally one star, but today if you recover coding you get two stars ⭐","suggestion":{"type":"activity","actionLabel":"Go organize album","activityName":"organize album"}}' } }],
       usage: {
         prompt_cache_hits: 0,
         prompt_cache_misses: 1,
@@ -579,9 +543,9 @@ describe('annotation-handler', () => {
   });
 
   it('falls back to recovery copy when model misses one-vs-two star contrast', async () => {
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_recovery_bad_copy',
-      output_text: '{"mode":"suggestion","content":"You can do it today ⭐","suggestion":{"type":"todo","actionLabel":"Start now","todoId":"todo-1","todoTitle":"Run"}}',
+      choices: [{ message: { content: '{"mode":"suggestion","content":"You can do it today ⭐","suggestion":{"type":"todo","actionLabel":"Start now","todoId":"todo-1","todoTitle":"Run"}}' } }],
       usage: {
         prompt_cache_hits: 0,
         prompt_cache_misses: 1,
@@ -624,9 +588,9 @@ describe('annotation-handler', () => {
 
   it('disables character state injection when server switch is off', async () => {
     process.env.ANNOTATION_CHARACTER_STATE_ENABLED = 'false';
-    responsesCreateMock.mockResolvedValueOnce({
+    chatCompletionsCreateMock.mockResolvedValueOnce({
       id: 'resp_switch_off',
-      output_text: 'Short note 🌿',
+      choices: [{ message: { content: 'Short note 🌿' } }],
       usage: { prompt_cache_hits: 0, prompt_cache_misses: 1 },
     });
 
@@ -647,9 +611,9 @@ describe('annotation-handler', () => {
       },
     } as any, res as any);
 
-    const request = responsesCreateMock.mock.calls[0][0];
-    expect(request.input).toContain('Character current state:\nnone');
-    expect(request.input).not.toContain('THIS_SHOULD_NOT_APPEAR');
+    const request = chatCompletionsCreateMock.mock.calls[0][0];
+    expect(request.messages[1].content).toContain('Character current state:\nnone');
+    expect(request.messages[1].content).not.toContain('THIS_SHOULD_NOT_APPEAR');
     expect(res.statusCode).toBe(200);
   });
 });

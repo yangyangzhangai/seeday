@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const supabaseMocks = vi.hoisted(() => ({
   from: vi.fn(),
   upsert: vi.fn(),
+  upload: vi.fn(),
 }));
 
 vi.mock('../api/supabase', () => ({
   supabase: {
     from: supabaseMocks.from,
+    storage: { from: () => ({ upload: supabaseMocks.upload }) },
   },
 }));
 
@@ -22,6 +24,7 @@ vi.mock('./storageScope', async () => {
 
 import { resetOutboxExecutorsForTests, setOutboxExecutorForTests, useOutboxStore } from './useOutboxStore';
 import { useChatStore } from './useChatStore';
+import { invalidateAccountSession } from './accountSession';
 import { useMoodStore } from './useMoodStore';
 
 describe('useOutboxStore', () => {
@@ -35,6 +38,7 @@ describe('useOutboxStore', () => {
     resetOutboxExecutorsForTests();
     supabaseMocks.from.mockReset();
     supabaseMocks.upsert.mockReset();
+    supabaseMocks.upload.mockReset();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -98,6 +102,67 @@ describe('useOutboxStore', () => {
     expect(useOutboxStore.getState().entries).toEqual([]);
     expect(useMoodStore.getState().activityMood['orphan-message']).toBeUndefined();
   }, 10_000);
+
+  function queuePhoto(ownerId = 'u1') {
+    const message = { id: 'm1', content: '', timestamp: 0, type: 'text' as const, imageUrl2: 'data:image/jpeg;base64,AA==' };
+    useChatStore.setState({ messages: [message] });
+    const update = vi.spyOn(useChatStore.getState(), 'updateMessageImage').mockResolvedValue(undefined);
+    useOutboxStore.getState().enqueue({
+      kind: 'image.reupload', payload: { messageId: 'm1', slot: 'imageUrl2', ownerId, storagePath: 'photo.jpg' },
+    });
+    return update;
+  }
+
+  it('stores a private reference for the correct slot on retry', async () => {
+    const update = queuePhoto();
+    supabaseMocks.upload.mockResolvedValue({ error: null });
+    await useOutboxStore.getState().flush('u1');
+    expect(update).toHaveBeenCalledWith('m1', 'imageUrl2', 'seeday://storage/seeday-images/u1/photo.jpg');
+    expect(useOutboxStore.getState().entries).toEqual([]);
+  });
+
+  it('delivers an image only once across two simultaneous flushes', async () => {
+    const update = queuePhoto();
+    supabaseMocks.upload.mockResolvedValue({ error: null });
+    const { flush } = useOutboxStore.getState();
+    await Promise.all([flush('u1'), flush('u1')]);
+    expect(supabaseMocks.upload).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it('does not retry another account’s photo', async () => {
+    const update = queuePhoto('u2');
+    await useOutboxStore.getState().flush('u1');
+    expect(supabaseMocks.upload).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 'data:image/jpeg;base64,AQ=='])('ignores uploads when the slot changed to %s', async imageUrl2 => {
+    const update = queuePhoto();
+    supabaseMocks.upload.mockImplementation(async () => {
+      useChatStore.setState(state => ({ messages: [{ ...state.messages[0], imageUrl2 }] }));
+      return { error: null };
+    });
+    await useOutboxStore.getState().flush('u1');
+    expect(supabaseMocks.upload).toHaveBeenCalledOnce();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('stops the whole flush after a change of session, even when the user ID matches again', async () => {
+    const update = queuePhoto();
+    const next = vi.fn();
+    setOutboxExecutorForTests('todo.delete', next);
+    useOutboxStore.getState().enqueue({ kind: 'todo.delete', payload: { todoId: 'test' } });
+    supabaseMocks.upload.mockImplementation(async () => {
+      invalidateAccountSession();
+      return { error: null };
+    });
+    await useOutboxStore.getState().flush('u1');
+    expect(supabaseMocks.upload).toHaveBeenCalledOnce();
+    expect(next).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(useOutboxStore.getState().entries.map(entry => entry.attempts)).toEqual([0, 0]);
+  });
 
   it('keeps only latest preference upsert entry', () => {
     useOutboxStore.getState().enqueue({
@@ -251,7 +316,7 @@ describe('useOutboxStore', () => {
         annotation: {
           id: 'a1',
           content: 'x',
-          tone: 'gentle',
+          tone: 'concerned',
           timestamp: 1,
           relatedEvent: { type: 'activity_recorded', timestamp: 1 },
           displayDuration: 1000,

@@ -1,5 +1,5 @@
 import type { TranslationKeys } from './en';
-const zhBase: TranslationKeys = {
+const zhBase = {
     // ── 通用 ──
     app_name: 'Seeday',
     confirm: '确认',
@@ -533,20 +533,14 @@ const zhBase: TranslationKeys = {
     profile_snapshot_empty: '暂无',
     profile_membership: '会员计划',
     profile_upgrade: '升级到 Pro · 解锁全部功能',
-    profile_upgrade_trial: '免费试用 Pro · 解锁全部功能',
     profile_upgrade_coming: '即将上线',
     upgrade_back: '返回',
     upgrade_title: '升级 Pro',
     upgrade_plan_label: '选择方案',
     upgrade_plan_monthly: '月付',
     upgrade_plan_annual: '年付',
-    upgrade_price_monthly: '$7.99 / 月',
-    upgrade_price_annual: '$99.99 / 年',
-    upgrade_price_monthly_note: '内测价，原价 $9.99',
-    upgrade_price_annual_note: '按年订阅更省心',
     upgrade_feature_label: '解锁权益',
     upgrade_payment_source: '当前支付通道：{{source}}',
-    upgrade_continue_button: '继续付款 {{price}}',
     upgrade_restore_button: '恢复购买',
     upgrade_processing: '处理中...',
     upgrade_purchase_success: '购买成功，Pro 已生效。',
@@ -561,25 +555,14 @@ const zhBase: TranslationKeys = {
     membership_purchase_title: '解锁无限成长可能',
     membership_purchase_subtitle: '开启 Pro 体验，数据不再只是数字',
     membership_purchase_plan_monthly_name: '月度会员',
-    membership_purchase_trial_name: '免费试用',
-    membership_purchase_trial_desc: '7 天免费试用，随时可取消',
-    membership_purchase_trial_period: '7天',
     membership_purchase_plan_yearly_name: '年度会员',
-    membership_purchase_plan_monthly_desc: '订阅随心，灵活便捷',
-    membership_purchase_plan_yearly_desc: '限时优惠，平均 8.33/月',
-    membership_purchase_plan_yearly_tag: '省 15%',
     membership_purchase_plan_period_month: '月',
     membership_purchase_plan_period_year: '年',
-    membership_purchase_popular_badge: '人气首选',
     membership_purchase_features_title: 'Pro 专属特权',
     membership_purchase_free_label: '普通用户',
     membership_purchase_pro_label: '会员用户',
     membership_purchase_ai_badge: 'AI加持',
     membership_purchase_ai_enhanced_badge: 'AI增强',
-    membership_purchase_feat_all_roles_title: '全部 AI 角色',
-    membership_purchase_feat_all_roles_desc: '解锁所有性格的 AI 陪伴者',
-    membership_purchase_feat_growth_title: '深度成长追踪',
-    membership_purchase_feat_growth_desc: '全维度追踪心理与行为成长变化',
     membership_purchase_feat_memory_title: 'AI深度陪伴',
     membership_purchase_feat_memory_desc: '全角色可选、全频率可调、专属记忆',
     membership_purchase_feat_daily_title: '个性化温室日记',
@@ -592,8 +575,6 @@ const zhBase: TranslationKeys = {
     membership_purchase_feat_star_ai_desc: '会员接入 AI，星星瓶子自动关联更准确',
     membership_purchase_feat_monthly_title: '待办分步完成',
     membership_purchase_feat_monthly_desc: '将大目标拆成可执行的小步骤，推进更轻松',
-    membership_purchase_feat_yearly_title: '深度生长追踪：周/月/定制报告（敬请期待）',
-    membership_purchase_feat_yearly_desc: '敬请期待，正在持续开发中',
     membership_purchase_compare_all_roles_free: 'Van 角色可用',
     membership_purchase_compare_all_roles_pro: '4 位 AI 角色全部解锁',
     membership_purchase_compare_growth_free: '基础成长观察',
@@ -654,5 +635,5 @@ const zhBase: TranslationKeys = {
 };
 
 import { zhExtra } from './zh.extra';
-const zh = { ...zhBase, ...zhExtra };
+const zh: TranslationKeys = { ...zhBase, ...zhExtra };
 export default zh;

@@ -1,5 +1,5 @@
 import type { TranslationKeys } from './en';
-const itBase: TranslationKeys = {
+const itBase = {
     // ── Comune ──
     app_name: 'Seeday',
     confirm: 'Conferma',
@@ -533,20 +533,14 @@ const itBase: TranslationKeys = {
     profile_snapshot_empty: 'Nessuno',
     profile_membership: 'Abbonamento',
     profile_upgrade: 'Passa a Pro · Sblocca tutto',
-    profile_upgrade_trial: 'Prova gratuita Pro · Sblocca tutto',
     profile_upgrade_coming: 'Prossimamente',
     upgrade_back: 'Indietro',
     upgrade_title: 'Passa a Pro',
     upgrade_plan_label: 'Scegli piano',
     upgrade_plan_monthly: 'Mensile',
     upgrade_plan_annual: 'Annuale',
-    upgrade_price_monthly: '$7.99 / mese',
-    upgrade_price_annual: '$99.99 / anno',
-    upgrade_price_monthly_note: 'Prezzo intro, poi $9.99',
-    upgrade_price_annual_note: 'Valore migliore sul lungo periodo',
     upgrade_feature_label: 'Funzioni sbloccate',
     upgrade_payment_source: 'Canale pagamento attuale: {{source}}',
-    upgrade_continue_button: 'Continua con {{price}}',
     upgrade_restore_button: 'Ripristina acquisto',
     upgrade_processing: 'Elaborazione...',
     upgrade_purchase_success: 'Acquisto riuscito. Pro e ora attivo.',
@@ -561,25 +555,14 @@ const itBase: TranslationKeys = {
     membership_purchase_title: 'Sblocca una crescita senza limiti',
     membership_purchase_subtitle: 'Attiva Pro: i dati diventano insight concreti',
     membership_purchase_plan_monthly_name: 'Piano Mensile',
-    membership_purchase_trial_name: 'Prova gratuita',
-    membership_purchase_trial_desc: 'Prova Pro gratis per 7 giorni, annulla quando vuoi',
-    membership_purchase_trial_period: '7 giorni',
     membership_purchase_plan_yearly_name: 'Piano Annuale',
-    membership_purchase_plan_monthly_desc: 'Massima flessibilita, rinnovo mese per mese',
-    membership_purchase_plan_yearly_desc: 'Offerta limitata, equivalente a 8.33/mese',
-    membership_purchase_plan_yearly_tag: 'Risparmia 15%',
     membership_purchase_plan_period_month: 'mese',
     membership_purchase_plan_period_year: 'anno',
-    membership_purchase_popular_badge: 'Piu scelto',
     membership_purchase_features_title: 'Vantaggi esclusivi Pro',
     membership_purchase_free_label: 'Utenti Free',
     membership_purchase_pro_label: 'Membri Pro',
     membership_purchase_ai_badge: 'Con AI',
     membership_purchase_ai_enhanced_badge: 'AI potenziata',
-    membership_purchase_feat_all_roles_title: 'Tutti i ruoli AI',
-    membership_purchase_feat_all_roles_desc: 'Sblocca tutte le personalita del companion',
-    membership_purchase_feat_growth_title: 'Monitoraggio crescita profonda',
-    membership_purchase_feat_growth_desc: 'Monitora in profondita progresso mentale e comportamentale',
     membership_purchase_feat_memory_title: 'Accompagnamento AI profondo',
     membership_purchase_feat_memory_desc: 'Tutti i ruoli disponibili, frequenza regolabile, memoria esclusiva',
     membership_purchase_feat_daily_title: 'Diario personalizzato della serra',
@@ -592,8 +575,6 @@ const itBase: TranslationKeys = {
     membership_purchase_feat_star_ai_desc: 'I membri Pro usano l\'AI per l\'associazione automatica della bottiglia stelle con maggiore precisione',
     membership_purchase_feat_monthly_title: 'To-do a passaggi',
     membership_purchase_feat_monthly_desc: 'Trasforma grandi obiettivi in piccoli passi eseguibili per avanzare più facilmente',
-    membership_purchase_feat_yearly_title: 'Monitoraggio crescita profonda: report settimanali/mensili/personalizzati (In arrivo)',
-    membership_purchase_feat_yearly_desc: 'In arrivo, funzionalità in sviluppo attivo',
     membership_purchase_compare_all_roles_free: 'Disponibile il ruolo Van',
     membership_purchase_compare_all_roles_pro: 'Sblocca tutti e 4 i ruoli AI',
     membership_purchase_compare_growth_free: 'Osservazione crescita di base',
@@ -654,5 +635,5 @@ const itBase: TranslationKeys = {
 };
 
 import { itExtra } from './it.extra';
-const it = { ...itBase, ...itExtra };
+const it: TranslationKeys = { ...itBase, ...itExtra };
 export default it;

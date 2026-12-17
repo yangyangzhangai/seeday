@@ -395,7 +395,7 @@ export const useReportStore = create<ReportState>()(
       storage: createScopedJSONStorage<Partial<ReportState>>('report'),
       skipHydration: true,
       partialize: (state) => ({
-        reports: state.reports.map(r => ({
+        reports: state.reports.map((r): Report => ({
           ...r,
           analysisStatus: (r.aiAnalysis || r.teaserText) ? 'success' : 'idle',
           errorMessage: undefined,

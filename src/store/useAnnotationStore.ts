@@ -456,7 +456,6 @@ export const useAnnotationStore = create<AnnotationStore>()(
           const response = await callAnnotationAPI({
             eventType: event.type,
             eventData: event.data,
-            debugPrompts: import.meta.env.DEV,
             userContext: {
               userId: useAuthStore.getState().user?.id,
               todayActivities: activities.length,
@@ -491,7 +490,6 @@ export const useAnnotationStore = create<AnnotationStore>()(
             aiMode,
           });
           if (!account.current()) return;
-          const debugAiMode = response.debugAiMode || aiMode;
 
           // 先创建 id，后续同步需要
           const annotationId = uuidv4();
@@ -605,10 +603,9 @@ export const useAnnotationStore = create<AnnotationStore>()(
               console.warn(
                 '[AI Annotator] 批注使用兜底:',
                 `event=${event.type}`,
-                `aiMode=${debugAiMode || 'fallback'}`,
+                `aiMode=${aiMode || 'fallback'}`,
                 `reason=${response.reason || 'unknown'}`,
-                `source=${response.source}`,
-                `content=${response.content}`
+                `source=${response.source}`
               );
             }
           }

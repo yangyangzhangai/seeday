@@ -81,6 +81,20 @@ create trigger set_user_account_state_updated_at
   for each row
   execute function public.set_updated_at();
 
+-- A malformed legacy timestamp must neither stop the migration nor grant access.
+-- Use a session-local helper so this is compatible with PostgreSQL versions before 16.
+create or replace function pg_temp.seeday_membership_time(value text)
+returns timestamptz language plpgsql strict as $$
+begin
+  if value !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?([Zz]|[+-][0-9]{2}:?[0-9]{2})$' then
+    return null;
+  end if;
+  return value::timestamptz;
+exception when data_exception then
+  return null;
+end;
+$$;
+
 insert into public.user_account_state (
   user_id,
   account_status,
@@ -99,10 +113,7 @@ insert into public.user_account_state (
 )
 select
   u.id,
-  case
-    when coalesce(u.raw_user_meta_data ->> 'pending_deletion_at', '') <> '' then 'pending_deletion'
-    else 'active'
-  end as account_status,
+  'active' as account_status,
   case
     when coalesce((up.profile ->> 'onboardingCompleted')::boolean, false) = true then 'completed'
     when u.created_at >= now() - interval '72 hours' then 'required'
@@ -118,45 +129,28 @@ select
     else 'legacy_assumed_completed'
   end as onboarding_version,
   false as onboarding_reentry_allowed,
-  case
-    when lower(coalesce(u.raw_app_meta_data ->> 'membership_plan', u.raw_user_meta_data ->> 'membership_plan', 'free')) in ('plus', 'pro', 'premium', 'vip', 'member', 'paid') then 'plus'
-    when coalesce(u.raw_app_meta_data ->> 'trial_started_at', u.raw_user_meta_data ->> 'trial_started_at', '') <> ''
-      and coalesce(nullif(u.raw_app_meta_data ->> 'trial_started_at', '')::timestamptz, nullif(u.raw_user_meta_data ->> 'trial_started_at', '')::timestamptz) > now() - interval '7 days' then 'plus'
-    else 'free'
-  end as plan_snapshot,
-  case
-    when lower(coalesce(u.raw_app_meta_data ->> 'membership_plan', u.raw_user_meta_data ->> 'membership_plan', '')) in ('plus', 'pro', 'premium', 'vip', 'member', 'paid') then 'legacy_metadata'
-    when coalesce(u.raw_app_meta_data ->> 'trial_started_at', u.raw_user_meta_data ->> 'trial_started_at', '') <> '' then 'trial'
-    else 'default_free'
-  end as plan_source,
-  coalesce(nullif(u.raw_app_meta_data ->> 'membership_expires_at', ''), nullif(u.raw_user_meta_data ->> 'membership_expires_at', ''))::timestamptz as plan_expires_at,
-  coalesce(nullif(u.raw_app_meta_data ->> 'trial_started_at', ''), nullif(u.raw_user_meta_data ->> 'trial_started_at', ''))::timestamptz as trial_started_at,
-  case
-    when coalesce(nullif(u.raw_app_meta_data ->> 'trial_started_at', ''), nullif(u.raw_user_meta_data ->> 'trial_started_at', '')) is null then null
-    else coalesce(nullif(u.raw_app_meta_data ->> 'trial_started_at', ''), nullif(u.raw_user_meta_data ->> 'trial_started_at', ''))::timestamptz + interval '7 days'
-  end as trial_ends_at,
-  case
-    when coalesce(u.raw_user_meta_data ->> 'pending_deletion_at', '') <> '' then 'requested'
-    else 'none'
-  end as deletion_status,
+  case when state.paid or state.trial then 'plus' else 'free' end as plan_snapshot,
+  case when state.paid then 'legacy_metadata' when state.trial then 'trial' else 'default_free' end as plan_source,
+  case when state.paid then dates.expiry when state.trial then dates.started + interval '7 days' end as plan_expires_at,
+  dates.started as trial_started_at,
+  dates.started + interval '7 days' as trial_ends_at,
+  'none' as deletion_status,
   now(),
   now()
 from auth.users u
 left join public.user_profiles up on up.user_id = u.id
-on conflict (user_id) do update
-set
-  account_status = excluded.account_status,
-  onboarding_status = excluded.onboarding_status,
-  onboarding_completed_at = coalesce(public.user_account_state.onboarding_completed_at, excluded.onboarding_completed_at),
-  onboarding_version = coalesce(public.user_account_state.onboarding_version, excluded.onboarding_version),
-  plan_snapshot = excluded.plan_snapshot,
-  plan_source = excluded.plan_source,
-  plan_expires_at = coalesce(excluded.plan_expires_at, public.user_account_state.plan_expires_at),
-  trial_started_at = coalesce(excluded.trial_started_at, public.user_account_state.trial_started_at),
-  trial_ends_at = coalesce(excluded.trial_ends_at, public.user_account_state.trial_ends_at),
-  deletion_status = excluded.deletion_status,
-  updated_at = now();
+cross join lateral (
+  select pg_temp.seeday_membership_time(u.raw_app_meta_data ->> 'membership_expires_at') as expiry,
+         pg_temp.seeday_membership_time(u.raw_app_meta_data ->> 'trial_started_at') as started
+) dates
+cross join lateral (
+  select (u.raw_app_meta_data ->> 'membership_plan' = 'plus' and dates.expiry > now()) as paid,
+         (dates.started <= now() and dates.started > now() - interval '7 days') as trial
+) state
+where true
+on conflict (user_id) do nothing;
 
+drop function pg_temp.seeday_membership_time(text);
 notify pgrst, 'reload schema';
 
 commit;

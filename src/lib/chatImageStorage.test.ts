@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  extractChatImageStoragePathFromUrl,
+  extractChatImageStoragePathFromUrl, imageReference, ownedImagePath,
   resolveChatImageStoragePath,
   resolveLegacyChatImageStoragePath,
 } from './chatImageStorage';
@@ -21,4 +21,14 @@ describe('resolveChatImageStoragePath', () => {
       'https://example.supabase.co/storage/v1/object/public/seeday-images/user-1/chat-images/message-1/imageUrl/upload-a.jpg?v=123',
     )).toBe('user-1/chat-images/message-1/imageUrl/upload-a.jpg');
   });
+});
+
+it('keeps private and legacy references bound to their owner', () => {
+  const path = 'abc/chat-images/msg/imageUrl/item.jpg';
+  for (const url of [imageReference(path), 'https://example.org/storage/v1/object/public/seeday-images/' + path]) {
+    expect(ownedImagePath(url, 'abc')).toBe(path);
+    expect(ownedImagePath(url, 'def')).toBeNull();
+    expect(ownedImagePath(url)).toBeNull();
+  }
+  expect(ownedImagePath(imageReference('abc/%2e%2e%2fother/file'), 'abc')).toBeNull();
 });

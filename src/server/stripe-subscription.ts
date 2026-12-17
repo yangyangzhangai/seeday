@@ -16,6 +16,7 @@ interface StripeSubscription {
   current_period_end?: number;
   items?: {
     data?: Array<{
+      current_period_end?: number;
       price?: {
         id?: string;
       };
@@ -68,6 +69,28 @@ async function callStripeApi<T>(
     throw new Error(`Stripe API failed: ${detail}`);
   }
   return json as T;
+}
+
+interface StripePrice {
+  active: boolean;
+  currency: string;
+  unit_amount: number | null;
+  recurring?: { interval: string; interval_count: number; usage_type: string };
+}
+
+export async function loadStripePrice(secret: string, priceId: string, id: 'monthly' | 'annual') {
+  const price = await callStripeApi<StripePrice>(secret, 'GET', '/v1/prices/' + encodeURIComponent(priceId));
+  const interval = id === 'monthly' ? 'month' : 'year';
+  if (!price.active || price.recurring?.interval !== interval || price.recurring.interval_count !== 1
+    || price.recurring.usage_type !== 'licensed' || !/^[a-z]{3}$/.test(price.currency)
+    || !price.unit_amount || !Number.isSafeInteger(price.unit_amount) || price.unit_amount < 0) {
+    throw new Error('products_unavailable');
+  }
+  // Stripe uses two decimal places for ISK and UGX, despite their Intl defaults.
+  const currency = price.currency.toUpperCase();
+  const digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
+  const divisor = ['ISK', 'UGX'].includes(currency) ? 100 : 10 ** (digits ?? 2);
+  return { id, currency, amount: price.unit_amount / divisor };
 }
 
 export async function createStripeCheckoutSession(params: {
@@ -135,9 +158,11 @@ export async function verifyStripeMembershipBySession(params: {
   }
 
   const subscription = await fetchStripeSubscription(params.secretKey, subscriptionId);
-  const expiresAt = toIsoSeconds(subscription.current_period_end);
+  const expiresAt = toIsoSeconds(subscription.items?.data?.[0]?.current_period_end ?? subscription.current_period_end);
   const productId = subscription.items?.data?.[0]?.price?.id || session.metadata?.priceId || null;
-  const plan = isStripeSubscriptionActive(subscription.status) ? 'plus' : 'free';
+  const active = isStripeSubscriptionActive(subscription.status);
+  if (active && !expiresAt) throw new Error('missing_period_end');
+  const plan = active && expiresAt && Date.parse(expiresAt) > Date.now() ? 'plus' : 'free';
 
   return {
     plan,

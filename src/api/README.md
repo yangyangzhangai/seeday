@@ -12,6 +12,8 @@
 
 ## Public Interface
 
+- `callFeedbackDashboardAPI(expectedUserId)` verifies the local session and calls `GET /live-input-telemetry?module=feedback` without caching. The server authorizes staff and returns up to 200 rows. A query failure never triggers a direct table read.
+
 - `callAnnotationAPI()`
 - `callClassifierAPI()`
 - `callDiaryAPI()`
@@ -25,10 +27,10 @@
 - `callUserAnalyticsDashboardAPI()` / `callUserAnalyticsLookupAPI()`
 - `callProfileSettingsTelemetryDashboardAPI()`
 - `callExtractProfileAPI()` (weekly report trigger; extracts `observed/dynamic/memory` profile patch, supports `lang` routing)
-- `callDeleteAccountAPI()` (accepts a fresh native Apple authorization code when the linked account uses Apple, allowing the server to exchange, identity-check, and revoke Apple authorization before data deletion)
-- `callSubscriptionAPI()` (membership activate/restore/cancel bridge for payment adapters)
+- `callDeleteAccountAPI(payload, expectedUserId)` checks account and session generation before sending. Apple-linked accounts need a fresh authorization code.
+- `callSubscriptionAPI(request, expectedUserId)` accepts `activate` and `restore`. Management opens the Apple subscription page on iOS.
 - `callActivateTrialAPI()`
-- `callStripeCheckoutAPI()` (web stripe adapter: create checkout session URL via `/api/subscription`)
+- `callStripePricesAPI()` returns configured monthly and annual prices. `callStripeCheckoutAPI()` opens web checkout.
 - `callStripeFinalizeAPI()` (web stripe adapter: finalize returned checkout session and persist plus metadata)
 - `upsertReminderResponse()` / `fetchReminderResponses()` (idempotent current-day cross-device reminder receipts)
 
@@ -67,7 +69,8 @@ Reminder receipts use the authenticated Supabase client directly; RLS restricts 
 - AI routing is configured server-side through `AI_PROVIDER_MODE` (default DeepSeek, optional `legacy`). Frontend request/response contracts and language/persona inputs are unchanged. Model names, non-thinking settings, output budgets, and rollback configuration are maintained in `docs/AI_USAGE_INVENTORY.md`.
 - `callClassifierAPI()` unified response is now single-input schema: `data.kind` (`activity|mood`, mandatory binary), `data.activity_type` (six activity classes), `data.mood_type` (8-key mood enum or null), `data.matched_bottle` (optional), and `data.confidence` (0~1).
 - API client now normalizes server errors into `ApiClientError` (`code/status/details/path/requestId`) and exports `isMembershipRequiredError()` for stable branch handling without brittle string matching.
-- Membership classification observability now reuses `/api/live-input-telemetry` `classification` ingest path with `reasons[]` tags (`membership_classification`, `user_plan:*`, `classification_path:*`, `ai_called:*`, `ai_result_kind:*`, `bottle_match_source:*`) to avoid adding extra endpoint/files.
+- Input metrics require a device-local account preference. The server skips classification/correction without `metricsOptIn: true`. Never send text, extracted mood, activity, message or session IDs in these events. Other telemetry has separate paths.
+- `storedImage.ts` downloads only owned bucket paths using an authenticated session. `callPlantGenerateAPI` computes `allowAi` from the active account and local consent before and after session retrieval.
 - Added Magic Pen parse contract for `/api/magic-pen-parse` to support AI-first draft extraction.
 - `callMagicPenParseAPI()` supports `lang` (`zh`/`en`/`it`), and server prompt routing now follows this field.
 - Magic Pen parse `segments[*].kind` now supports four kinds: `activity` / `mood` / `todo_add` / `activity_backfill` (plus `unparsed` array for unmatched content).
@@ -81,7 +84,7 @@ Reminder receipts use the authenticated Supabase client directly; RLS restricts 
 - `callShortInsightAPI()` reuses `/api/diary` with `action='insight'`; its ZH/EN/IT result is a card-sized complete phrase (English/Italian at most eight whole words) rather than a fixed 20-character slice.
 - `callSubscriptionAPI()` posts to `/api/subscription` with auth header; iOS IAP adapter uses it to persist both auth metadata membership fields and the normalized `user_account_state.plan_*` snapshot after server-side verification.
 - The IAP activation request contract is unchanged; the server signs Apple verification JWTs with the JWS-required ES256 IEEE-P1363 format and retries Sandbox when the Production lookup returns `401` or `404`, covered by `api/subscription.test.ts`.
-- Stripe web checkout now also uses `/api/subscription` in two authenticated actions: `stripe_checkout` (returns `checkoutUrl`) and `stripe_finalize` (verifies `stripe_session_id` then writes `membership_plan`).
+- Web Stripe actions are `stripe_prices`, `stripe_checkout` and `stripe_finalize`. `activate_trial` is independent of store offers.
 - Stardust creation no longer calls a dedicated emoji model endpoint; the emoji is reused from annotation content in store layer with local fallback (`✨`).
 - `callAnnotationAPI()` request context now includes `statusSummary/contextHints/frequentActivities/todayContext/characterStateText/characterStateMeta/currentDate/countryCode/holiday` plus optional `latitude/longitude` and optional env fields (`weatherContext/seasonContext/weatherAlerts`), along with suggestion-gating fields (`allowSuggestion`, `consecutiveTextCount`). `pendingTodos[*]` additionally supports `createdAt/ageDays` for stale-todo detection; response supports `suggestion` payload for actionable AI bubbles.
 - `callAnnotationAPI()` `userContext` now also supports `userProfileSnapshot` (long-term profile snapshot text + meal-time hints), gated by `useAuthStore.longTermProfileEnabled` on the client side.

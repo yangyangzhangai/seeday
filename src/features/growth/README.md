@@ -11,7 +11,7 @@
   - Bottle management: create habit/goal bottles, track star accumulation, mark achieved
   - Todo management: add/toggle/delete/start todos with priority, recurrence, bottle linking
   - Focus sessions: full-screen Pomodoro timer (countdown 1-60 min or count-up) triggered from todo cards
-  - Daily goal popup: conditional daily prompt (once per day, first Growth page visit)
+  - Daily goal popup: conditional daily prompt (once per day, first Growth page visit). Metadata updates carry the initiating account ID. Responses from earlier sessions are ignored.
   - Cross-feature integration: todo completion and focus sessions create activity cards in `/chat` timeline
 
 ## Component Hierarchy
@@ -73,7 +73,7 @@ GrowthPage
 - Bottle and todo data consumed by `/report` for daily todo breakdown (habitCheckin, goalProgress, independentRecurring, oneTimeTasks)
 - Focus sessions and todo completions create activity cards visible in `/chat` timeline
 - Daily goal preference toggled from `/profile` (DailyGoalToggle)
-- Growth store bottles data used in `/report` ReportStatsView
+- Growth store bottles data used in `/report` ReportDetailModal
 
 ## Related Docs
 

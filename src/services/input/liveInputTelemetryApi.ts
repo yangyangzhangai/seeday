@@ -1,4 +1,4 @@
-import type { InternalLiveInputKind, LiveInputClassification, LiveInputConfidence, LiveInputKind } from './types.js';
+import type { InternalLiveInputKind, LiveInputConfidence, LiveInputKind } from './types.js';
 
 export type LiveInputTelemetryEventType =
   | 'classification'
@@ -10,34 +10,20 @@ export type LiveInputTelemetryEventType =
 export type LiveInputTelemetryCorrectionKind = 'activity' | 'mood';
 export type LiveInputTelemetryLang = 'zh' | 'en' | 'it';
 
-export interface LiveInputTelemetryBaseEvent {
-  sessionId?: string;
-  lang?: LiveInputTelemetryLang;
-  platform?: string;
-  appVersion?: string;
-}
-
-export interface LiveInputClassificationIngestRequest extends LiveInputTelemetryBaseEvent {
+export interface LiveInputClassificationIngestRequest {
   eventType: 'classification';
-  rawInput: string;
   inputLength: number;
   kind: LiveInputKind;
   internalKind: InternalLiveInputKind;
   confidence: LiveInputConfidence;
-  reasons: string[];
-  relatedActivityId?: string;
-  containsMoodSignal?: boolean;
-  extractedMood?: string;
-  messageId?: string;
+  reasons?: string[];
 }
 
-export interface LiveInputCorrectionIngestRequest extends LiveInputTelemetryBaseEvent {
+export interface LiveInputCorrectionIngestRequest {
   eventType: 'correction';
-  rawInput?: string;
   inputLength: number;
   fromKind: LiveInputTelemetryCorrectionKind;
   toKind: LiveInputTelemetryCorrectionKind;
-  messageId?: string;
 }
 
 export type LiveInputTelemetryIngestRequest =
@@ -188,11 +174,4 @@ export interface LiveInputTelemetryDashboardResponse {
   todoDecomposeRecentEvents: LiveInputTelemetryRecentEvent[];
   series: LiveInputTelemetrySeriesPoint[];
   recentEvents: LiveInputTelemetryRecentEvent[];
-}
-
-export function collectClassificationReasons(classification: LiveInputClassification): string[] {
-  return Array.from(new Set([
-    ...classification.reasons,
-    ...(classification.evidence?.map((item) => item.reasonCode) ?? []),
-  ]));
 }

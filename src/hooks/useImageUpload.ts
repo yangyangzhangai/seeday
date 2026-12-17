@@ -1,8 +1,11 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
+import { useAuthStore } from '../store/useAuthStore';
+import { captureAccountSession } from '../store/accountSession';
 import { useState } from 'react';
 import { supabase } from '../api/supabase';
 import {
-  extractChatImageStoragePathFromUrl,
+  imageReference,
+  ownedImagePath,
   resolveChatImageStoragePath,
   resolveLegacyChatImageStoragePath,
   type ChatImageSlot,
@@ -67,12 +70,17 @@ export function useImageUpload() {
   /**
    * Upload an image (File or pre-cropped Blob) for a message.
    * 1. Compress to ≤MAX_DIM px on longest side (fast, smaller payload)
-   * 2. Try Supabase Storage → get permanent public URL
+   * 2. Try Supabase Storage → persist an object reference
    * 3. Fallback: data URL stored locally in Zustand / localStorage;
    *    an 'image.reupload' outbox entry is queued so the image is uploaded
    *    to Supabase (and the local data URL replaced) when connectivity returns.
    */
   async function upload(file: File | Blob, messageId: string, slot: ChatImageSlot = 'imageUrl'): Promise<string> {
+    const ownerId = useAuthStore.getState().user?.id;
+    const sameAccount = captureAccountSession(ownerId);
+    const check = () => {
+      if (ownerId && !sameAccount(useAuthStore.getState().user?.id)) throw new Error('account_changed');
+    };
     setUploading(true);
     try {
       const storagePath = resolveChatImageStoragePath(messageId, slot);
@@ -88,14 +96,15 @@ export function useImageUpload() {
       // Try Supabase Storage
       try {
         const session = await getSupabaseSession();
-        if (session) {
+        check();
+        if (session && session.user.id === ownerId) {
           const path = `${session.user.id}/${storagePath}`;
           const { error } = await supabase.storage
             .from(BUCKET)
             .upload(path, compressed, { upsert: true, contentType: 'image/jpeg' });
           if (!error) {
-            const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
-            if (data.publicUrl) return data.publicUrl;
+            check();
+            return imageReference(path);
           }
           if (import.meta.env.DEV) console.warn('[ImageUpload] Supabase upload failed, using data URL fallback', error);
         }
@@ -109,12 +118,14 @@ export function useImageUpload() {
       try {
         fallbackBlob = await compressImage(file, FALLBACK_QUALITY);
       } catch { /* use the already-compressed blob */ }
-      useOutboxStore.getState().enqueue({
+      const fallback = await blobToDataUrl(fallbackBlob);
+      check();
+      if (ownerId) useOutboxStore.getState().enqueue({
         kind: 'image.reupload',
-        payload: { messageId, slot, storagePath },
+        payload: { messageId, slot, storagePath, ownerId },
         consecutiveFailures: 0,
       });
-      return await blobToDataUrl(fallbackBlob);
+      return fallback;
     } finally {
       setUploading(false);
     }
@@ -128,7 +139,9 @@ export function useImageUpload() {
     if (currentUrl?.startsWith('data:')) return; // local-only, nothing to remove
     const session = await getSupabaseSession();
     if (!session) return;
-    const extractedPath = extractChatImageStoragePathFromUrl(currentUrl);
+    if (session.user.id !== useAuthStore.getState().user?.id) return;
+    const extractedPath = ownedImagePath(currentUrl ?? '', session.user.id);
+    if (currentUrl && !extractedPath) return;
     const path = extractedPath ?? `${session.user.id}/${resolveLegacyChatImageStoragePath(messageId, slot)}`;
     await supabase.storage.from(BUCKET).remove([path]);
   }

@@ -58,7 +58,7 @@ Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screensho
 
 - 账号数据：email、display name、avatar
 - 用户内容：messages、moods、todos、reports、annotations、stardust、plant records
-- 使用与诊断：功能事件、性能与遥测事件
+- 输入统计默认关闭。开启后传长度和分类等有限字段，关联账号。它与提供功能所需的 AI 正文请求、植物及其他事件分别核对。历史数据和保存期限需举证。
 - 设备与上下文：设备类型、系统版本、时区、可选天气上下文
 - 支付相关：订阅状态、交易校验所需字段
 
@@ -71,7 +71,7 @@ Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screensho
 
 - 提供账号登录、会话管理与数据同步
 - 生成 AI 回应、智能批注、日报与日记内容
-- 会员订阅开通、恢复、取消与状态验证
+- iOS 个人页设置可恢复购买、管理 Apple 订阅，升级页显示 StoreKit 返回的价款与周期。录制恢复、取消续订与删号路径后再填报，见 B-08、B-10。
 - 提醒、运营分析与故障诊断
 
 ### 3.3 是否用于追踪（Tracking）
@@ -100,9 +100,9 @@ Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screensho
 - 路由形态：HashRouter（Capacitor 场景）
 - 发布安全：`WKWebView.isInspectable` 仅 DEBUG 开启
 - Privacy Manifest：已存在 `PrivacyInfo.xcprivacy`
-- 第三方 AI 明示同意：登录并完成 onboarding 后、首次发送任何 AI 数据前出现独立弹窗；弹窗列出 DeepSeek/OpenAI/Gemini、发送的数据类别和用途，必须主动勾选后才能启用 AI，也可选择继续使用非 AI 功能
-- 同意记录与撤回：`user_account_state` 保存状态、版本、同意/更新时间及撤回时间；设置页“AI 数据与同意”可随时撤回。前端统一门控和服务端再次核验共同阻止未同意/已撤回/旧版本同意的第三方 AI 请求
-- 非 AI 降级：用户不同意时不发送第三方 AI 请求；例如植物生成仍可使用本地模板，不把内容交给 AI 服务商
+- 第三方 AI 有独立同意弹窗、勾选和拒绝路径。按 B-09 核对三语弹窗与实际接收方、字段和目的。
+- 授权版本 `2026-12-16.v2`。旧版同意需重新选择，拒绝和撤回本地先停用，云端失败重试。
+- 植物 AI 需本机明确许可、云端当前同意及 Plus。待真机验证撤回写失败后走静态模板。
 
 代码证据：
 - `src/App.tsx`
@@ -113,9 +113,9 @@ Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screensho
 - `src/lib/aiConsent.ts`
 - `src/server/ai-consent.ts`
 
-### 4.1 可粘贴到 Review Notes 的英文说明
+### 4.1 Review Notes 待核实内容
 
-> Before Seeday sends any user content to DeepSeek, OpenAI, or Google Gemini, the app presents a separate AI Data & Consent dialog describing the recipients, data categories, and purposes. The user must actively select the consent checkbox and tap “Agree and Enable AI.” The user may instead tap “Decline and Use Non-AI Features,” and the app remains usable without sending new third-party AI requests. Consent is versioned and recorded to the signed-in account. It can be withdrawn at any time under Profile → AI Data & Consent. Both the client and server block AI requests unless the current consent version is granted.
+暂缓提交英文模板。先核准三语政策、供应商留存、线上政策网址和隐私标签。用合成内容测试撤回写失败及重试，记录外发计数。批注和日记举报附账号和记录标识，邮箱选填。见 [B-09、B-12](SEEDAY_B_CODE_AUDIT.md)。
 
 审核路径：登录测试账号 → 完成 Welcome/onboarding → 查看 AI 同意弹窗；之后进入 `Profile → AI Data & Consent` 查看状态或撤回。
 
@@ -142,5 +142,5 @@ Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screensho
 
 1. 先按第 2 节补齐 ASC 的第三方供应商列表
 2. 再按第 3 节填写数据类型/用途/是否追踪/是否训练
-3. 用第 4 节能力点写 Review Notes（登录、删除账号、隐私入口）
+3. 依据实际发行地区和候选包的验收证据写 Review Notes，包含登录、删除、隐私、购买恢复与审核所需权限。
 4. 先执行 consent schema、部署服务端与新 iOS build，再按第 5 节逐项人工核对并截图留档

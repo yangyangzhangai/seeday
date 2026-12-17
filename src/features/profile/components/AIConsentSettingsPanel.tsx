@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/features/profile/README.md -> docs/AI_USAGE_INVENTORY.md
+import { inputMetricsAllowed, setInputMetrics } from '../../../lib/inputMetrics';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { AI_CONSENT_VERSION, hasCurrentAiConsent } from '../../../lib/aiConsent';
@@ -20,13 +21,22 @@ export const AIConsentSettingsPanel: React.FC<Props> = ({ onClose }) => {
   const [error, setError] = React.useState(false);
   const [showPrivacy, setShowPrivacy] = React.useState(false);
   const granted = hasCurrentAiConsent(accountState);
+  const owner = useAuthStore(state => state.user?.id);
+  const [metrics, setMetrics] = React.useState(() => inputMetricsAllowed(owner));
+  React.useEffect(() => {
+    setMetrics(inputMetricsAllowed(owner));
+    setChecked(false);
+    setError(false);
+    setSaving(false);
+  }, [owner]);
 
   const updateConsent = async (status: 'granted' | 'withdrawn') => {
     if (status === 'granted' && !checked) return;
     setSaving(true);
     setError(false);
     const result = await updateAiConsent(status);
-    if (!result.error && status === 'withdrawn') {
+    if (useAuthStore.getState().user?.id !== owner) return;
+    if (status === 'withdrawn' && useAuthStore.getState().accountState?.aiConsentStatus === 'withdrawn') {
       await updatePreferences({ aiModeEnabled: false });
     }
     setError(Boolean(result.error));
@@ -93,7 +103,14 @@ export const AIConsentSettingsPanel: React.FC<Props> = ({ onClose }) => {
             : t('ai_consent_agree')}
       </button>
 
-      <div style={{ height: 'calc(env(safe-area-inset-bottom, 0px) + 112px)' }} />
+      {error && accountState?.aiConsentStatus === 'withdrawn' && (
+        <button className="mt-3 min-h-11 underline" disabled={saving} onClick={() => void updateConsent('withdrawn')}>{t('retry')}</button>
+      )}
+      <label className="mt-5 flex items-start gap-3 rounded-xl bg-white p-4 text-sm">
+        <input type="checkbox" checked={metrics} className="mt-1" disabled={!owner}
+          onChange={event => owner && setMetrics(setInputMetrics(owner, event.target.checked))} />
+        {t('input_metrics_consent')}
+      </label>
     </InfoSheetPanel>
   );
 };

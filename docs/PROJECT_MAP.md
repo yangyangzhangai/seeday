@@ -60,7 +60,9 @@ src/
 - `api/plant-history.ts`：植物历史。
 - `/api/plant-asset-telemetry`：兼容路径，由 `vercel.json` 重写到 `api/live-input-telemetry.ts`，进入植物资产遥测分支。
 - `api/live-input-telemetry.ts`：实时输入与用户分析遥测。
-- `api/subscription.ts`：订阅。
+- `api/subscription.ts`：IAP 验证和归属、独立试用、Web Stripe 价格和结账。参考 [会员规格](MEMBERSHIP_SPEC.md)。
+- `src/lib/membership.ts` 统一会员判断，`src/store/membershipActions.ts` 组织交易及状态刷新，`ios/App/App/SeedayIAPPlugin.swift` 负责 StoreKit。
+- `src/api/storedImage.ts` 与 `src/hooks/useStoredImage.ts` 负责私有图片读取。`src/lib/inputMetrics.ts` 保存按账号区分的本机选择。`src/store/accountSession.ts` 隔离异步结果。`src/store/feedbackActions.ts` 管理 AI 反馈。
 
 新增能力优先并入现有端点；Vercel Hobby 下默认不新增独立函数文件。
 
@@ -197,6 +199,8 @@ src/
 | `docs/SEEDAY_DEV_SPEC.md` | 当前规范 | iOS 优先开发、分层和审核红线 |
 | `docs/COMPLIANCE_AND_REVIEW_PLAN.md` | 计划 | 合规和审核 |
 | `docs/IOS_REVIEW_ASR_NR_AUDIT_SPEC.md` | 审计规范 | ASR/NR 审核 |
+| [B 角色审核记录](SEEDAY_B_CODE_AUDIT.md) | 本轮修复与复测 | 问题、源码、测试、部署与回退 |
+| [官方条款矩阵](APPLE_REVIEW_CLAUSE_MATRIX.md) | 持续核对 | 五章适用性、原文定位、A/B、日期、地区及案例 |
 | `docs/APP_REVIEW_ASR_NR_AUDIT_TRACKER.md` | 状态跟踪 | 审核问题进度 |
 | `docs/ASC_SUBMISSION_CODE_BASED_FILL_TEMPLATE.md` | 提交模板 | App Store Connect 填写 |
 | `docs/ios review.txt` | 审核材料 | iOS 审核记录 |

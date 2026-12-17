@@ -1,7 +1,7 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/MEMBERSHIP_SPEC.md
 export type PaymentPlanType = 'monthly' | 'annual';
 export type PaymentSource = 'iap' | 'stripe';
-export type SubscriptionAction = 'activate' | 'restore' | 'cancel';
+export type SubscriptionAction = 'activate' | 'restore';
 
 export interface SubscriptionPayload {
   transactionId: string;
@@ -13,7 +13,6 @@ export interface PaymentPlan {
   id: PaymentPlanType;
   priceLabel: string;
   description: string;
-  isIntro?: boolean;
 }
 
 export interface PaymentActionResult {

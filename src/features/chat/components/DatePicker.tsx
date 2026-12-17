@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
+import { useStoredImage } from '../../../hooks/useStoredImage';
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -168,7 +169,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({ selectedDate, onDateChan
     prependPastDates();
   }, [prependPastDates]);
 
-  const avatarUrl = user?.user_metadata?.avatar_url || user?.user_metadata?.picture;
+  const avatarUrl = useStoredImage(user?.user_metadata?.avatar_url || user?.user_metadata?.picture, true);
 
   const handleAvatarCropConfirm = useCallback(async (blob: Blob) => {
     setCropFile(null);

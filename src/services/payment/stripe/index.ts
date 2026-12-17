@@ -1,15 +1,16 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/MEMBERSHIP_SPEC.md
-import { callStripeCheckoutAPI, callStripeFinalizeAPI } from '../../../api/client';
+import { callStripePricesAPI, callStripeCheckoutAPI, callStripeFinalizeAPI } from '../../../api/client';
 import { formatUserFacingDiagnostic, logDiagnostic } from '../../../lib/diagnostics';
 import type { PaymentActionResult, PaymentPlan, PaymentPlanType } from '../types';
 
-const STRIPE_PLANS: PaymentPlan[] = [
-  { id: 'monthly', priceLabel: '$7.99', description: 'Intro monthly', isIntro: true },
-  { id: 'annual', priceLabel: '$99.99', description: 'Annual plan' },
-];
+export function watchPurchases(): () => void { return () => {}; }
 
-export function listPlans(): PaymentPlan[] {
-  return STRIPE_PLANS;
+export async function listPlans(): Promise<PaymentPlan[]> {
+  const { plans } = await callStripePricesAPI();
+  return plans.map(({ id, currency, amount }) => ({
+    id, priceLabel: new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount),
+    description: '',
+  }));
 }
 
 export function getPaymentSource(): 'iap' | 'stripe' {

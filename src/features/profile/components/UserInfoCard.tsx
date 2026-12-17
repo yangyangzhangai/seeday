@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useStoredImage } from '../../../hooks/useStoredImage';
 import { createPortal } from 'react-dom';
 import { User, Crown, X, MoreHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -142,7 +143,7 @@ export const UserInfoCard: React.FC<Props> = ({ isPlus }) => {
   const displayName =
     user?.user_metadata?.display_name || user?.email?.split('@')[0] || '—';
 
-  const avatarUrl = user?.user_metadata?.avatar_url || user?.user_metadata?.picture;
+  const avatarUrl = useStoredImage(user?.user_metadata?.avatar_url || user?.user_metadata?.picture, true);
 
   const handleAvatarClick = () => {
     setShowAvatarModal(true);

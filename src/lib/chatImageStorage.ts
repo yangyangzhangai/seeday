@@ -32,3 +32,14 @@ export function extractChatImageStoragePathFromUrl(url?: string | null): string 
     return null;
   }
 }
+
+export function imageReference(path: string): string {
+  return 'seeday://storage/seeday-images/' + path;
+}
+
+export function ownedImagePath(url: string, userId?: string): string | null {
+  const path = extractChatImageStoragePathFromUrl(url);
+  if (!userId || !path?.startsWith(userId + '/')) return null;
+  if (path.split('/').some(part => !part || part === '.' || part === '..' || /[\\%]/.test(part))) return null;
+  return path;
+}

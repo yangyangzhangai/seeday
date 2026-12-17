@@ -2,7 +2,8 @@
 declare module '@payment' {
   import type { PaymentActionResult, PaymentPlan, PaymentPlanType } from '../services/payment/types';
 
-  export function listPlans(): PaymentPlan[];
+  export function listPlans(): Promise<PaymentPlan[]>;
+  export function watchPurchases(owner: string, refresh: () => void): () => void;
   export function getPaymentSource(): 'iap' | 'stripe';
   export function canRestorePurchase(): boolean;
   export function getPendingCheckoutSessionId(): string | null;

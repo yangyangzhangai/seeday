@@ -59,7 +59,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       || message === 'apple_reauthorization_identity_mismatch'
       ? 409
       : 500;
-    return jsonError(res, status, message);
+    return jsonError(res, status, status === 409 ? message : 'delete_account_failed');
   }
 
   res.status(200).json({ ok: true });

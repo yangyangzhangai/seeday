@@ -13,32 +13,14 @@ import type {
   UserAnalyticsRetentionRow,
 } from '../types/userAnalytics.js';
 
-const PREMIUM_PLANS = new Set(['plus', 'premium', 'pro', 'vip']);
+import { resolveMembershipState } from '../lib/membership.js';
 
 function isPremium(user: User): boolean {
-  const am = (user.app_metadata ?? {}) as Record<string, unknown>;
-  const um = (user.user_metadata ?? {}) as Record<string, unknown>;
-  if (am.is_plus === true || um.is_plus === true) return true;
-  if (am.vip === true || um.vip === true) return true;
-  const planKeys = ['membership_plan', 'plan', 'subscription_plan'];
-  for (const key of planKeys) {
-    const amPlan = String(am[key] ?? '').toLowerCase();
-    const umPlan = String(um[key] ?? '').toLowerCase();
-    if (PREMIUM_PLANS.has(amPlan) || PREMIUM_PLANS.has(umPlan)) return true;
-  }
-  return false;
+  return resolveMembershipState(user).isPlus;
 }
 
-function getMembershipPlan(user: User): string | null {
-  const am = (user.app_metadata ?? {}) as Record<string, unknown>;
-  const um = (user.user_metadata ?? {}) as Record<string, unknown>;
-  for (const src of [am, um]) {
-    for (const key of ['membership_plan', 'plan', 'subscription_plan']) {
-      const value = String(src[key] ?? '').trim();
-      if (value) return value;
-    }
-  }
-  return null;
+function getMembershipPlan(user: User): string {
+  return resolveMembershipState(user).plan;
 }
 
 function toDateKey(value: Date): string {
@@ -110,7 +92,7 @@ async function handleDashboard(
     .limit(200000);
 
   if (msgErr) {
-    jsonError(res, 500, 'Failed to query messages', msgErr.message);
+    jsonError(res, 500, 'Failed to query messages');
     return;
   }
 

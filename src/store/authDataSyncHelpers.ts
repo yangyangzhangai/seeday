@@ -277,7 +277,7 @@ export async function syncLocalDataToSupabase(
           const { user, error } = await patchUserMetadata({
             daily_goal: growthState.dailyGoal,
             daily_goal_date: growthState.goalDate,
-          });
+          }, userId);
           if (error) throw error;
           if (user) {
             options.onUserUpdated?.(user);

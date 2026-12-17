@@ -1,17 +1,9 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/api/README.md
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../../api/supabase';
+import { useAuthStore } from '../../store/useAuthStore';
+import { loadFeedbackDashboard, type FeedbackRow } from '../../store/feedbackActions';
 import { TelemetryPageShell } from './TelemetryPageShell';
-
-interface FeedbackRow {
-  id: string;
-  email: string;
-  subject: string;
-  issue_type: string;
-  description: string;
-  created_at: string;
-}
 
 const ISSUE_TYPE_ICONS: Record<string, string> = {
   feedback_type_bug: '🐛',
@@ -19,6 +11,7 @@ const ISSUE_TYPE_ICONS: Record<string, string> = {
   feedback_type_subscription: '💳',
   feedback_type_feature: '✨',
   feedback_type_data: '📦',
+  feedback_type_ai: '⚑',
   feedback_type_other: '💬',
 };
 
@@ -30,28 +23,25 @@ function formatDate(iso: string, locale: string): string {
 }
 
 export const FeedbackTelemetryPage: React.FC = () => {
+  const owner = useAuthStore(state => state.user?.id);
+  return owner ? <FeedbackDashboard key={owner} owner={owner} /> : null;
+};
+
+function FeedbackDashboard({ owner }: { owner: string }) {
   const { t, i18n } = useTranslation();
   const [rows, setRows] = useState<FeedbackRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
 
   useEffect(() => {
-    void (async () => {
-      setLoading(true);
-      const { data, error: err } = await supabase
-        .from('user_feedback')
-        .select('id, email, subject, issue_type, description, created_at')
-        .order('created_at', { ascending: false })
-        .limit(200);
-      if (err) {
-        setError(err.message);
-      } else {
-        setRows((data as FeedbackRow[]) ?? []);
-      }
-      setLoading(false);
-    })();
-  }, []);
+    let active = true;
+    void loadFeedbackDashboard(owner)
+      .then(data => { if (active) setRows(data); })
+      .catch(() => { if (active) setError(true); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [owner]);
 
   const typeCounts = rows.reduce<Record<string, number>>((acc, r) => {
     acc[r.issue_type] = (acc[r.issue_type] ?? 0) + 1;
@@ -91,7 +81,7 @@ export const FeedbackTelemetryPage: React.FC = () => {
             <p className="px-4 py-6 text-sm text-gray-400">{t('telemetry_feedback_loading')}</p>
           )}
           {error && (
-            <p className="px-4 py-6 text-sm text-red-500">{error}</p>
+            <p className="px-4 py-6 text-sm text-red-500">{t('telemetry_feedback_load_failed')}</p>
           )}
           {!loading && !error && rows.length === 0 && (
             <p className="px-4 py-6 text-sm text-gray-400">{t('telemetry_feedback_empty')}</p>
@@ -134,7 +124,7 @@ export const FeedbackTelemetryPage: React.FC = () => {
 
     </TelemetryPageShell>
   );
-};
+}
 
 function StatCard({ label, value, hint }: { label: string; value: number; hint: string }) {
   return (

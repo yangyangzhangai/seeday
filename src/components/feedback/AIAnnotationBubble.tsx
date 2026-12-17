@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { openAiReport } from '../../store/feedbackActions';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Sparkles, Check, Play } from 'lucide-react';
@@ -313,6 +314,10 @@ export const AIAnnotationBubble: React.FC<AIAnnotationBubbleProps> = ({
             <p className="text-sm leading-relaxed text-violet-950/85">
               {currentAnnotation.content}
             </p>
+            <button type="button" className="mt-1 text-xs underline" onClick={() => {
+              openAiReport('annotation', currentAnnotation.id);
+              handleDismiss();
+            }}>{t('feedback_type_ai')}</button>
           </div>
 
           {/* 建议模式按钮 */}

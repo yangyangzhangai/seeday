@@ -18,7 +18,7 @@
 - Mood quick record (`isMood` message path) remains as the message semantic output, not a separate chat-mode toggle
 - New activity auto-mood detection infers its language from the entered text and begins cloud mood persistence only after the parent message has been persisted or queued, preventing multilingual misclassification and parent-row races.
 - Chinese Magic Pen period-only drafts use the specification windows: morning `09:00-11:00`, noon `12:00-13:00`, afternoon `15:00-17:00`, and evening `20:00-21:00`.
-- Activity cards support two independent cloud image slots (`imageUrl` / `imageUrl2`); when both are empty, the photo picker accepts up to two files in one selection and runs the existing crop/upload flow once per slot. Upload/retry paths must preserve the slot identity instead of synthesizing a fake second message id, and every replacement upload must get a fresh storage object path so delete-then-reupload cannot reuse a stale public URL cache entry
+- Activity cards support two independent cloud image slots (`imageUrl` / `imageUrl2`); when both are empty, the photo picker accepts up to two files in one selection and runs the existing crop/upload flow once per slot. Upload/retry paths must preserve the slot identity instead of synthesizing a fake second message id, and every replacement upload must get a fresh storage object path so delete-then-reupload cannot reuse a stale object. Stored references use `seeday://storage/seeday-images/…`. `useStoredImage` resolves owned references and legacy paths with an authenticated download. The AI bubble can open a record-specific report via `feedbackActions`.
 
 ## Typography Semantics
 
@@ -26,7 +26,7 @@
 - The Chat date controls render inside the shared frosted `src/components/layout/Header.tsx` shell; their existing calendar geometry and behavior remain feature-owned.
 - Magic Pen preserves four nested tiers: `16px` section and editable draft titles, `14px` group labels and auto-written body text, `12px` supporting/status text, and `16px` time/date controls. Its edit, crop, and upgrade dialogs follow the same shared title/body/form tiers.
 - Magic Pen todo dates use a compact app-styled trigger with a localized value and local Lucide icon. It opens the shared `AppCalendarPicker`, which reuses the global `.calendar-wrapper` foundation without inheriting Report-only future-date restrictions or Report/Diary markers; the existing local-date conversion and draft update path remain unchanged.
-- Card geometry, mood serif treatment, images, calendar-circle geometry, colors, actions, classification, upload/sync, timers, draft validation/commit, and persistence remain feature-owned. The unreferenced legacy `MessageItem` is outside this active-path migration.
+- Card geometry, mood serif treatment, images, calendar-circle geometry, colors, actions, classification, upload/sync, timers, draft validation/commit, and persistence remain feature-owned.
 
 ## Upstream Dependencies
 

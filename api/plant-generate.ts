@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> docs/Seeday_植物生长_PRD_v1_8.docx -> docs/Seeday_植物生长_技术实现文档_v1.7.docx
+import { resolveMembershipState } from '../src/lib/membership.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { isLegacyChatActivityType } from '../src/lib/activityType.js';
 import {
@@ -162,7 +163,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   ]);
 
   if (existingResult.error) {
-    jsonError(res, 500, 'Failed to read daily plant record', existingResult.error.message);
+    jsonError(res, 500, 'Failed to read daily plant record');
     return;
   }
   const existingSnapshot = parsePlantRootSnapshot(existingResult.data?.root_metrics?.root_snapshot);
@@ -176,11 +177,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   }
 
   if (messagesResult.error) {
-    jsonError(res, 500, 'Failed to read activity records', messagesResult.error.message);
+    jsonError(res, 500, 'Failed to read activity records');
     return;
   }
   if (directionResult.error) {
-    jsonError(res, 500, 'Failed to read plant direction config', directionResult.error.message);
+    jsonError(res, 500, 'Failed to read plant direction config');
     return;
   }
 
@@ -205,7 +206,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       .select('*')
       .single();
     if (updateError) {
-      jsonError(res, 500, 'Failed to persist plant root snapshot', updateError.message);
+      jsonError(res, 500, 'Failed to persist plant root snapshot');
       return;
     }
     res.status(200).json({
@@ -221,7 +222,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
   if (monthlyResult.error) {
-    jsonError(res, 500, 'Failed to read monthly plant history', monthlyResult.error.message);
+    jsonError(res, 500, 'Failed to read monthly plant history');
     return;
   }
 
@@ -268,15 +269,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   }
 
   // Free users skip AI — pick first candidate + static template text
-  const userMeta = auth.user.user_metadata ?? {};
-  const appMeta = (auth.user as { app_metadata?: Record<string, unknown> }).app_metadata ?? {};
-  const isPlus = ['plus', 'premium', true].includes(
-    appMeta.membership_plan ?? appMeta.membership_tier ?? appMeta.is_plus ??
-    userMeta.membership_plan ?? userMeta.membership_tier ?? userMeta.is_plus ?? false
-  );
-
+  const { isPlus } = resolveMembershipState(auth.user);
   const resolvedLang = (body.lang === 'zh' || body.lang === 'it') ? body.lang : 'en';
-  const aiConsent = isPlus
+  const aiConsent = isPlus && body.allowAi === true
     ? await readCurrentAiConsent(auth.db, auth.user.id)
     : 'not_granted';
   const diary = isPlus && aiConsent === 'granted'
@@ -329,7 +324,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     .single();
 
   if (insertError) {
-    jsonError(res, 500, 'Failed to persist plant record', insertError.message);
+    jsonError(res, 500, 'Failed to persist plant record');
     return;
   }
 
