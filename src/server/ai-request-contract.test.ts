@@ -39,6 +39,7 @@ function expectDeepSeek(model: string, maxTokens: number, temperature: number) {
   expect(String(fetchMock.mock.calls[0][0])).toBe('https://api.deepseek.com/v1/chat/completions');
   expect(requestBody()).toMatchObject({ model, max_tokens: maxTokens, temperature,
     thinking: { type: 'disabled' } });
+  expect(fetchMock.mock.calls[0][1].redirect).toBe('error');
   expect(requestBody()).not.toHaveProperty('store');
   const headers = new Headers(fetchMock.mock.calls[0][1]?.headers);
   expect(headers.get('authorization')).toBe('Bearer test-deepseek-key');
@@ -49,7 +50,7 @@ beforeEach(() => {
   vi.stubEnv('DEEPSEEK_BASE_URL', 'https://api.deepseek.com/v1');
   vi.stubEnv('DEEPSEEK_PRO_MODEL', '');
   vi.stubEnv('DEEPSEEK_FLASH_MODEL', '');
-  vi.stubEnv('PROFILE_EXTRACT_MODEL', '');
+
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });

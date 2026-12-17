@@ -77,7 +77,7 @@ UpgradePage
 - **Feedback**: email is optional. The AI report form opened from a comment or diary includes the record reference and user-entered details. The submitted account ID is still linked.
 - **AI consent**: the current status/version/timestamps live in `user_account_state`. The first gate is separate from sign-in/Terms, is not preselected, allows continued non-AI use, and the settings panel can withdraw consent at any time.
 - **Direction settings**: maps 5 `PlantCategoryKey` values (work_study, exercise, social, entertainment, life) to plant root positions; saved via `usePlantStore.setDirectionOrder()` with local-first restore, and emits telemetry for open/change/reset/save outcomes
-- **Privacy disclosure**: ZH/EN/IT policy keys describe the legacy provider split. The server defaults to DeepSeek. Verify production routing, retention and withdrawal behavior against [B-09](../../../docs/SEEDAY_B_CODE_AUDIT.md).
+- **Privacy disclosure**: ZH/EN/IT policy keys and server routes use DeepSeek only. Verify production routing, retention and withdrawal behavior against [B-09](../../../docs/SEEDAY_B_CODE_AUDIT.md).
 
 ## Downstream Impact
 

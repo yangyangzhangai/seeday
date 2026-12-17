@@ -129,8 +129,8 @@ async function requestDiaryDraft(systemPrompt: string, userPrompt: string) {
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },
     ],
-    temperature: runtime.provider === 'deepseek' ? 1.0 : 0.75,
-    max_tokens: runtime.provider === 'deepseek' ? 1600 : 900,
+    temperature: 1.0,
+    max_tokens: 1600,
   });
 
   return {
@@ -283,8 +283,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         model: runtime.model,
         ...aiChatRequestOptions(runtime.provider),
         messages: [{ role: 'system', content: systemMsg }, { role: 'user', content: String(summary) }],
-        temperature: runtime.provider === 'deepseek' ? 0.6 : 0.7,
-        max_tokens: runtime.provider === 'deepseek' ? 128 : 60,
+        temperature: 0.6,
+        max_tokens: 128,
       });
       const raw: string = completion.choices?.[0]?.message?.content || '';
       res.status(200).json({ insight: compactDiaryInsight(raw, normalizedLang) });

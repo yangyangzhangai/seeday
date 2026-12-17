@@ -1,5 +1,7 @@
 # CURRENT TASK (Session Resume Anchor)
 
+2026-12-17 · 八类 AI 三语仅调用 DeepSeek。已删除其他适配器、SDK、切换开关与旧参数，限制官方主机并拒绝跳转。三语说明和部署指引已同步。以下旧版本记录仅供追溯，现行配置见 [AI 清单](AI_USAGE_INVENTORY.md)。线上变量与部署待核。
+
 2026-12-17 · 全应用手动保存成功后显示两秒三语提示，沿用 app-body 和主题绿。自动保存静默，本机优先的记录仍可能等待云同步。
 
 2026-12-16 · 基于 GitHub main@5aa6b4b 的本地修复。B-01 至 B-03 已在基线，B-04 至 B-12 本地改动及剩余验收见[审核记录](SEEDAY_B_CODE_AUDIT.md)和[条款矩阵](APPLE_REVIEW_CLAUSE_MATRIX.md)。下一步先做[数据库只读盘点](../scripts/seeday_review_preflight.sql)，再核验测试环境、真机与商店。三语文案为待确认草案。未部署，暂缓送审。

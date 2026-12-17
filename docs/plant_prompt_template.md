@@ -1,12 +1,12 @@
 # Plant Illustration Prompt Template
 
-用于 Gemini 网页版生成植物插画。将 `【】` 内的变量替换为目标植物的实际内容。
+用于 独立的美术工具生成植物插画。将 `【】` 内的变量替换为目标植物的实际内容。
 
 ## 工作流
 
 1. 查 `docs/plant_assets_registry.csv`，找到待生成的植物
 2. 搜索该植物的真实照片（Google/Pinterest），了解花朵形态、配色、叶片特征，准备 2–3 张参考图
-3. 按下方模板填写 prompt，把参考图一起上传给 Gemini 生图
+3. 按下方模板填写 prompt，把参考图一起上传到美术工具生成插画
 4. 生图完成后运行脚本裁切归档：
    ```bash
    python scripts/process_plant_image.py <原图路径> <rootType> <序号> <中文名> <英文名> <意大利文名>

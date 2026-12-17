@@ -5,7 +5,7 @@
 ```text
 Browser (Vite/React)
   -> /api/* (Vercel Serverless)
-  -> DeepSeek / OpenAI / Gemini
+  -> DeepSeek
 ```
 
 ## 必要环境变量
@@ -13,10 +13,6 @@ Browser (Vite/React)
 ```bash
 DEEPSEEK_API_KEY=...
 DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
-OPENAI_API_KEY=...
-OPENAI_BASE_URL=https://api.openai.com/v1
-GEMINI_API_KEY=...
-GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta
 VITE_SUPABASE_URL=...
 VITE_SUPABASE_ANON_KEY=...
 SUPABASE_SERVICE_ROLE_KEY=...
@@ -27,11 +23,7 @@ APPLE_SIGN_IN_CLIENT_ID=com.seeday.app
 ```
 
 说明：
-- `DEEPSEEK_API_KEY` 用于中文批注、输入分类、中文待办拆解和魔法笔。
-- `OPENAI_API_KEY` 用于英/意批注、完整日记、短洞察、画像提取和植物观察日记。
-- `GEMINI_API_KEY` 用于英/意待办拆解。
-- Qwen、智谱与 Chutes 不再有运行时调用。
-- 功能级模型覆盖包括 `CLASSIFY_MODEL`、`TODO_DECOMPOSE_MODEL_ZH`、`TODO_DECOMPOSE_MODEL`、`PROFILE_EXTRACT_MODEL`、`MAGIC_PEN_MODEL`。
+- `DEEPSEEK_API_KEY` 用于全部语言及八类 AI 能力。只允许官方地址，禁止第三方代理及跳转。
 - 完整供应商与数据范围口径只在 `docs/AI_USAGE_INVENTORY.md` 维护。
 - `APPLE_SIGN_IN_*` 是账号删除时 Apple token revoke 使用的独立凭据，不能用 App Store Connect IAP issuer/key 替代。
 
@@ -95,19 +87,13 @@ To enable the new live input telemetry dashboard in production:
 - Run `scripts/live_input_telemetry_schema.sql` in Supabase SQL Editor.
 - Set `SUPABASE_SERVICE_ROLE_KEY` in Vercel.
 - Set `LIVE_INPUT_ADMIN_EMAILS` to the comma-separated admin email list that can open `/telemetry/live-input`.
-- Optionally set `LIVE_INPUT_TELEMETRY_STORE_RAW_TEXT=true` if you explicitly want to store raw user input for debugging.
+- Input telemetry excludes raw text.
 
 ## 运行时模型（当前实现）
 
-- `/api/annotation`: 中文 DeepSeek `deepseek-chat`；英/意 OpenAI `gpt-4.1-mini`。
-- `/api/classify`: DeepSeek `deepseek-chat`。
-- `/api/todo-decompose`: 中文 DeepSeek `deepseek-chat`；英/意 Gemini `gemini-2.5-flash`。
-- `/api/diary`: OpenAI `gpt-4o`；短洞察使用 `gpt-4o-mini`。
-- `/api/extract-profile`: OpenAI `gpt-4o-mini`。
-- `/api/magic-pen-parse`: DeepSeek `deepseek-chat`。
-- `/api/plant-generate` 内部植物观察日记：OpenAI `gpt-4.1-mini`。
+- 三语完整日记使用 DeepSeek Pro，其余 AI 能力使用 Flash。可选配置为 `DEEPSEEK_PRO_MODEL` 和 `DEEPSEEK_FLASH_MODEL`。
 - `/api/report` 已删除；报告 AI 文本统一由 `/api/diary` 承担。
-- 端点级模型覆盖与发送数据范围见 `docs/AI_USAGE_INVENTORY.md`。
+- 模型配置与发送数据范围见 `docs/AI_USAGE_INVENTORY.md`。
 
 ## 安全注意事项
 

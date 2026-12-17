@@ -3,7 +3,7 @@
 # App Store Connect 提审填写模板（基于当前代码）
 
 Last Updated: 2026-07-31
-Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screenshots captured on 2026-07-31. App Store Connect fields themselves are still not visible from the repository.
+Source: current codebase plus the Supabase control-panel screenshots captured on 2026-07-31. App Store Connect fields themselves are still not visible from the repository.
 
 ## 1) 应用信息（可直接对照填写）
 
@@ -22,10 +22,8 @@ Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screensho
 
 ### 2.1 AI 相关供应商
 
-- 源码默认路由下，中、英、意三语的八项第三方 AI 能力均使用 DeepSeek。完整日记默认使用 `deepseek-v4-pro`，其他能力默认使用 `deepseek-flash`。
-- 只有 `AI_PROVIDER_MODE=legacy` 启用旧路由。英/意批注、完整日记、短洞察、画像提取及植物观察走 OpenAI，英/意待办拆解走 Gemini，其余保留 DeepSeek。
-- 申报以实际生产部署启用的模式和用户数据外发证据为准。核对源码 [AI 路由](../src/server/ai-routing.ts) 与 [官方条款矩阵](APPLE_REVIEW_CLAUSE_MATRIX.md)。
-- Qwen、智谱与 Chutes 已退出运行时；当前没有跨供应商自动兜底
+- 源码中，中、英、意三语的八项第三方 AI 能力均使用 DeepSeek。完整日记默认使用 `deepseek-v4-pro`，其他能力默认使用 `deepseek-flash`。
+- 申报以实际生产部署和用户数据外发证据为准。核对源码 [AI 路由](../src/server/ai-routing.ts) 与 [官方条款矩阵](APPLE_REVIEW_CLAUSE_MATRIX.md)。
 - 现行模型、调用入口、发送数据范围与留存证据边界统一见 `docs/AI_USAGE_INVENTORY.md`
 
 代码证据：
@@ -81,8 +79,6 @@ Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screensho
 
 ### 3.4 是否用于模型训练
 
-- OpenAI：控制台截图确认 model feedback、evaluation/fine-tuning、inputs/outputs 三类自愿数据共享均关闭；所有现行 OpenAI Chat Completions / Responses 请求还显式设置 `store: false`。该结论不等于 ZDR，默认滥用监测日志仍可能按 OpenAI 当前政策保留最多 30 天。
-- Google Gemini：`Tshine` 为 Tier 1 Postpay；截图确认 GenerateContent 日志存储关闭。Interactions API 的日志设置为开启、默认 55 天，但 Seeday 当前不调用 Interactions API。截图显示 0 条日志，但未展开 Dataset 下拉框，因此不能把“无 Dataset”写成已证明事实。
 - DeepSeek：尚无 Open Platform 书面留存/训练/DPA 证据；隐私政策只能保留“以适用条款和实际账号设置为准”的限定口径，不能承诺零留存或绝不训练。
 - 因此 ASC 中如被问及“开发者是否使用用户内容训练自己的模型”，当前代码事实为“不用于训练 Seeday 自有模型”；如问题覆盖第三方服务商处理，必须按上述逐家证据回答，不能用一个笼统的“No”代替。
 
@@ -122,9 +118,6 @@ Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screensho
 ### 4.2 2026-07-31 后台证据摘要
 
 - Supabase：Free Plan；Database Backups 页面显示无计划备份，Free 不含 PITR；Log Drains 页面显示需 Pro，当前未配置。按 Supabase 当前定价页，Free 平台日志保留为 1 天。以上不能外推为 Supabase 内部灾备副本“绝对不存在”。
-- Gemini：`Tshine` Tier 1 Postpay；GenerateContent storage disabled；Interactions storage enabled / 55 days，但运行时代码不调用 Interactions；API Keys 页面显示两个 Tshine key 为红色 Unrestricted，需要确认生产实际使用哪一个并迁移到受限制/新 Auth key。
-- OpenAI：三类数据共享关闭；Data retention 页显示 API call logging 为 Enabled per call，没有看到 ZDR/MAM 开关或批准证据。代码已对每个现行 OpenAI 请求设置 `store: false`。
-- 截图原始档案：`C:\Users\yangy\Desktop\app数据合规截图supabase+gpt+gemini（ai供应商）`（本地合规证据目录，不随 App 包提交）。
 
 ## 5) 需要在 ASC 后台人工确认（代码仓库无法证明）
 
@@ -135,8 +128,7 @@ Source: current codebase plus the Supabase/OpenAI/Gemini control-panel screensho
 - 审核备注是否包含测试账号与关键路径说明
 - Vercel Production 是否已配置独立的 Sign in with Apple Key ID / `.p8` 私钥（不能复用 App Store Connect IAP API key）
 - Supabase 生产库是否已执行最新 `scripts/user_account_state_schema.sql`，确保 AI consent 字段存在；未迁移时服务端按失败关闭原则拒绝 AI 请求
-- 最新服务端删除链、Apple revoke、OpenAI `store:false` 与 AI consent 校验是否已经部署到 Production；仅存在于本地代码不等于线上已生效
-- Gemini Production `GEMINI_API_KEY` 实际对应哪个控制台 key；若对应截图中红色 Unrestricted key，必须先创建/配置受限制的新 key 并回归英/意待办拆解
+- 最新服务端删除链、Apple revoke、DeepSeek 单一供应商配置 与 AI consent 校验是否已经部署到 Production；仅存在于本地代码不等于线上已生效
 
 ## 6) 给提审同事的最小执行清单
 

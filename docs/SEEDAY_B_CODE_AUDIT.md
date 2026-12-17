@@ -10,7 +10,7 @@
 | B-02、07 · B02、A05 | [资料写入队列](../src/store/authMetadataQueue.ts)绑定发起账号，移除跨请求资料副本。离线补传在每项操作前后核对会话，拆分队列处理函数，同一任务同时只交付一次。 | [资料测试](../src/store/authMetadataQueue.test.ts)验证换号、退出后重登及晚到响应。[补传测试](../src/store/useOutboxStore.test.ts)验证第二张照片、并发重试、换号、删除和替换。 | A 在双账号真机检查缓存与回显，B 查 Storage 历史链接、失败重试和上传成功但未绑定的孤立文件。中止回写不能撤销已完成的上传。 |
 | B-04 · B08 | 历史账号日期原本直接转成数据库时间。一条非法记录会中断整批回填。现用[临时时间转换函数](../scripts/user_account_state_schema.sql)跳过格式或日期无效的值，既有账号保持原值。 | 先复现 PostgreSQL 22007，修改后验证有效订阅、试用、非法日期和重跑保留撤回。 | 部署前核实旧时间字段是否带时区。缺失或无效的历史订阅须查验交易记录。 |
 | B-09 · B04、A07 | [同意校验](../src/server/ai-consent.ts)将数据库返回错误及抛出异常都视为无法授权。 | [植物入口测试](../src/server/plant-consent.test.ts)使用真实处理函数、合成活动和模拟数据库。未传许可、明确拒绝、非 Plus、云端撤回、旧版授权、返回错误和断网 7 种场景均生成静态文字，AI 服务调用 0 次。有效授权调用 1 次，不携带活动原句。 | A/B 实测断网撤回、重试、其他设备同步及线上供应商调用计数。 |
-| B-11 · B03/B05 | [待办拆解](../src/server/todo-decompose-service.ts)去掉供应商失败响应全文、截断预览及旧开关。 | [模拟上游失败](../src/server/ai-request-contract.test.ts)覆盖 DeepSeek 和 Gemini，异常不再拼接正文。 | 检查实际部署日志、历史日志保护与留存。 |
+| B-11 · B03/B05 | [待办拆解](../src/server/todo-decompose-service.ts)去掉供应商失败响应全文、截断预览及旧开关。 | [模拟上游失败](../src/server/ai-request-contract.test.ts)覆盖 DeepSeek，异常不再拼接正文。 | 检查实际部署日志、历史日志保护与留存。 |
 
 ### 本地复测结果与复现方法
 
@@ -123,7 +123,7 @@ node scripts/verify-review-sql.mjs
 
 - [撤回操作](https://github.com/yangyangzhangai/seeday/blob/5aa6b4bda950abfbd850178c878fdd34c39e5355/src/store/authStoreAccountActions.ts#L512) 先改本地，再写云端。写失败时留下待同步状态。[纯 AI 调用](https://github.com/yangyangzhangai/seeday/blob/5aa6b4bda950abfbd850178c878fdd34c39e5355/src/api/client.ts#L419) 有本地判断，[生成植物按钮](https://github.com/yangyangzhangai/seeday/blob/5aa6b4bda950abfbd850178c878fdd34c39e5355/src/features/report/plant/PlantRootSection.tsx#L322) → [Store](https://github.com/yangyangzhangai/seeday/blob/5aa6b4bda950abfbd850178c878fdd34c39e5355/src/store/usePlantStore.ts#L425) → [混合接口](https://github.com/yangyangzhangai/seeday/blob/5aa6b4bda950abfbd850178c878fdd34c39e5355/src/api/client.ts#L699) 没传本地禁用要求。若云端仍为同意，符合条件的 Plus 新生成请求[可能进入 AI 文案分支](https://github.com/yangyangzhangai/seeday/blob/5aa6b4bda950abfbd850178c878fdd34c39e5355/api/plant-generate.ts#L271)，涉及活动分类、时长等。已有植物、快照和空记录不能作为验证该分支的样本。尚未复现实际外发。
 - A/B 让本地拒绝、撤回或待同步时强制仅生成静态文案，服务端继续独立核验云端同意。异步成功和回滚时重新确认账号与会话。隔离测试中模拟撤回写失败、网络恢复先生成、重试、跨账号迟到回包、旧版本同意，断言供应商调用为零。另做有效授权正例。
-- 三语 `src/i18n/locales/{zh,en,it}.extra.ts` 的 `privacy_s3_body` 仍描述旧的语言分流。[路由](https://github.com/yangyangzhangai/seeday/blob/5aa6b4bda950abfbd850178c878fdd34c39e5355/src/server/ai-routing.ts#L38) 默认三语均用 DeepSeek，仅 legacy 启用旧分流。B 核对部署与供应商留存证据，A 再对齐弹窗、隐私政策及商店标签。尚未改用户可见文案。
+- 三语隐私声明与同意均只列 DeepSeek，B 仍需核对部署与留存证据。
 
 ### 其他送审前问题
 
@@ -184,7 +184,7 @@ Supabase 对用户可编辑元数据的说明见 [RLS 与 Auth 元数据](https:
 
 | 入口 | 首轮确认 |
 | --- | --- |
-| POST annotation | 登录与当前版本 AI 同意后生成批注。AI 路由可在默认 DeepSeek 和 legacy 路线间切换。 |
+| POST annotation | 登录与当前版本 AI 同意后生成批注。仅使用 DeepSeek。 |
 | POST classify / todo-decompose | 登录、会员和同意门控。兼容入口由 Vercel 重写，拆解在 classify 内分支。 |
 | POST diary | Teaser 本地模板，完整日记及短洞察有第三方 AI 同意校验。 |
 | POST magic-pen-parse / extract-profile | 登录和同意后进入供应商处理路径。 |
@@ -201,6 +201,6 @@ Supabase 对用户可编辑元数据的说明见 [RLS 与 Auth 元数据](https:
 | --- | --- | --- |
 | AI 同意 | 批注、分类/拆解、完整日记/洞察、魔法笔和画像显式校验，植物生成按会员与同意状态选择路径。 | 撤回落库与重试时序、每类有效负向断言、生产实际外发。 |
 | 埋点 | 输入分类/纠正事件可能携带正文、分类、语言、长度、会话标识等。另有植物素材和通用事件。删除清单覆盖 `live_input_events`、`plant_asset_events`、`telemetry_events`。 | 逐事件字段、历史保留数据、管理员访问范围、生产 schema。 |
-| 配置 | `AI_PROVIDER_MODE` 精确识别 legacy，缺省及未知值使用 DeepSeek。仅 `LIVE_INPUT_TELEMETRY_STORE_RAW_TEXT=true` 允许相关正文落库。IAP 校验绕过开关在生产标识下会报错。 | 实际生产值、候选部署与 SHA、Preview 环境是否可连接生产数据。 |
+| 配置 | 仅 DeepSeek，移除供应商开关。输入统计不保留正文。 | 实际生产值、候选部署与 SHA、Preview 环境是否可连接生产数据。 |
 | 删号 | 有递归图片删除和 20 张表的按用户删除。任何中途错误会停止后续步骤，之前成功的步骤已经生效。 | 生产对象清单、部分失败后的重试、并发写入、旧会话及第三方留存。 |
 | RLS、密钥、部署、ASC | 已定位入口及高权限边界。参见 [官方条款矩阵](APPLE_REVIEW_CLAUSE_MATRIX.md)。 | 全量表/函数/Storage 策略，依赖与密钥扫描，Archive、地区与 ASC、生产 ESM 和监控证据。 |

@@ -153,7 +153,7 @@ async function requestDeepSeekDecomposition(params: TodoDecomposeParams, model: 
   const runtime = resolveDeepSeekRuntime({ model });
   if (!runtime.apiKey) throw new Error('Server configuration error: Missing DEEPSEEK_API_KEY for todo decompose');
   const response = await fetch(getDeepSeekChatCompletionsUrl(runtime.baseURL), {
-    method: 'POST',
+    method: 'POST', redirect: 'error',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${runtime.apiKey}` },
     body: JSON.stringify({
       model: runtime.model,

@@ -22,6 +22,11 @@ describe('central AI configuration', () => {
     }
   });
 
+  it('rejects other hosts before making any request', () => {
+    vi.stubEnv('DEEPSEEK_BASE_URL', 'https://api.deepseek.com.invalid/v1');
+    expect(() => resolveAiChatRuntime('plant')).toThrow('invalid_deepseek_config');
+  });
+
   it('switches model aliases without accidentally switching provider', () => {
     vi.stubEnv('DEEPSEEK_FLASH_MODEL', 'custom-flash-alias');
     vi.stubEnv('DEEPSEEK_PRO_MODEL', 'custom-pro-alias');

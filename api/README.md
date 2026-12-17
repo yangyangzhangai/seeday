@@ -11,7 +11,7 @@
 1. 仅处理服务端逻辑，不依赖 `window`、`localStorage` 等浏览器对象。
 2. 前端统一通过 `src/api/client.ts` 调用，不在 `src/**` 直连第三方 AI。
 3. 所有函数统一设置 CORS，并只接受各自的预期方法（含 `OPTIONS` 预检）；当前绝大多数为 `POST`，`/api/plant-history` 为 `GET`。
-4. 密钥统一从 `process.env` 读取；模型由 `src/server/ai-routing.ts` 集中选择，默认全部 DeepSeek、关闭 thinking；保留旧供应商供 `AI_PROVIDER_MODE=legacy` 切换。模型/语言映射、请求预算见 `docs/AI_USAGE_INVENTORY.md`。
+4. 密钥统一从 `process.env` 读取；模型由 `src/server/ai-routing.ts` 集中选择，仅使用 DeepSeek，关闭 thinking。模型/语言映射、请求预算见 `docs/AI_USAGE_INVENTORY.md`。
 5. 第三方 AI 端点必须在调用服务商前核验当前版本的 `user_account_state.ai_consent_*`。纯 AI 端点未同意返回 `403 ai_consent_required`，consent 状态无法读取时返回 `503 ai_consent_verification_failed`；不得因校验故障放行。
 
 ## 端点清单（与当前实现一致）
@@ -78,10 +78,8 @@ Live input telemetry ingest/dashboard currently share one endpoint (`/api/live-i
 
 ## 外部服务配置
 
-- 2026-10-28：按用途调整 DeepSeek 的 temperature/max_tokens（含日记重试、批注重写和待办预拆解），详见 AI 清单的请求预算表；提示词、超时、前端契约与旧 OpenAI/Gemini 参数保持原值。
-- 模型迁移不改变前端端点、请求字段或响应结构。默认模式所有语言走 DeepSeek Chat Completions，完整日记用 Pro，其余能力用 Flash，均发送 `thinking: { type: 'disabled' }`。保留 OpenAI Responses/Chat Completions 和 Gemini generateContent 适配器；切换环境变量并重新部署即可恢复，不新增 Serverless Function。
+- 模型迁移不改变前端端点、请求字段或响应结构。所有语言走 DeepSeek Chat Completions，完整日记用 Pro，其余能力用 Flash，均发送 `thinking: { type: 'disabled' }`。
 - AI 服务商、模型、发送数据范围和 AI 日志边界只在 `docs/AI_USAGE_INVENTORY.md` 维护；本文件不再复制 provider 映射。
-- 所有 OpenAI Chat Completions / Responses 请求均显式发送 `store: false`，避免在当前组织的 per-call logging 策略下创建应用状态；供应商 abuse-monitoring 留存仍以 `docs/AI_USAGE_INVENTORY.md` 的控制台证据和官方边界为准。
 - `/api/subscription` 使用 Apple App Store Server API（`APPLE_IAP_ISSUER_ID`、`APPLE_IAP_KEY_ID`、`APPLE_IAP_PRIVATE_KEY`、`APPLE_IAP_BUNDLE_ID`）和 Stripe API（`STRIPE_SECRET_KEY`、`STRIPE_PRICE_MONTHLY`、`STRIPE_PRICE_ANNUAL`）。
 - `/api/delete-account` 使用独立的 Sign in with Apple 凭据：`APPLE_SIGN_IN_TEAM_ID`、`APPLE_SIGN_IN_KEY_ID`、`APPLE_SIGN_IN_PRIVATE_KEY`、`APPLE_SIGN_IN_CLIENT_ID`。它们不能用 App Store Connect IAP issuer/key 替代；iOS App 的 client ID 应与 bundle ID 一致。
 

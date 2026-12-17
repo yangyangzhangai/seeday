@@ -20,14 +20,15 @@ export function resolveDeepSeekRuntime(overrides: DeepSeekRuntimeOverrides = {})
   baseURL: string;
   model: string;
 } {
+  const baseURL = firstNonEmpty(overrides.baseURL, process.env.DEEPSEEK_BASE_URL, DEFAULT_DEEPSEEK_BASE_URL)
+    .replace(/\/+$/, '');
+  if (!['https://api.deepseek.com', DEFAULT_DEEPSEEK_BASE_URL].includes(baseURL)) {
+    throw new Error('invalid_deepseek_config');
+  }
   return {
     provider: 'deepseek',
     apiKey: firstNonEmpty(overrides.apiKey, process.env.DEEPSEEK_API_KEY),
-    baseURL: firstNonEmpty(
-      overrides.baseURL,
-      process.env.DEEPSEEK_BASE_URL,
-      DEFAULT_DEEPSEEK_BASE_URL,
-    ).replace(/\/+$/, ''),
+    baseURL,
     model: firstNonEmpty(overrides.model, DEFAULT_DEEPSEEK_MODEL),
   };
 }

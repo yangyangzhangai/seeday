@@ -106,7 +106,7 @@ Browser (React)
 通用约束:
 
 1. 仅接受预期方法（大多数为 `POST`，`plant-history` 为 `GET`）。
-2. AI 运行时只从服务端环境变量读取 `DEEPSEEK_API_KEY`、`OPENAI_API_KEY`、`GEMINI_API_KEY`；供应商映射以 `docs/AI_USAGE_INVENTORY.md` 为准。
+2. AI 运行时只从服务端环境变量读取 `DEEPSEEK_API_KEY`；供应商映射以 `docs/AI_USAGE_INVENTORY.md` 为准。
 3. 返回结构化错误，避免前端拿到原始异常堆栈。
 
 ## 4. 数据与持久化

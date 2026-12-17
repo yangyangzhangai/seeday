@@ -374,7 +374,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const response = await fetch(apiUrl, {
-      method: 'POST',
+      method: 'POST', redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${runtime.apiKey}`,

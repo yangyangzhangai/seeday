@@ -8,7 +8,7 @@
 
 ## 0. 一句话现状
 
-Seeday 是 AI 陪伴日记 + DeepSeek / OpenAI / Gemini 三家 AI 服务商 + UGC + 跨境数据传输的应用，对应 App Store 审核高敏感品类。现行 AI 调用口径以 `docs/AI_USAGE_INVENTORY.md` 为准。Qwen、智谱与 Chutes 已退出运行时。第三方 AI 明示同意、版本记录、调用门控与设置页撤回已在代码中完成；上线前仍须执行 Supabase consent schema 并部署服务端/iOS 新包。**当前核心风险来源**：UGC + AI 输出无完整审核机制、隐私政策公网 URL/跨境法律文本仍未完成、生产后台部署与 ASC 元数据尚未核验、动态下发可执行代码。本文件按这些风险逐项治理。
+Seeday 是 AI 陪伴日记 + DeepSeek 单一 AI 服务商 + UGC + 跨境数据传输的应用，对应 App Store 审核高敏感品类。现行 AI 调用口径以 `docs/AI_USAGE_INVENTORY.md` 为准。第三方 AI 明示同意、版本记录、调用门控与设置页撤回已在代码中完成；上线前仍须执行 Supabase consent schema 并部署服务端/iOS 新包。**当前核心风险来源**：UGC + AI 输出无完整审核机制、隐私政策公网 URL/跨境法律文本仍未完成、生产后台部署与 ASC 元数据尚未核验、动态下发可执行代码。本文件按这些风险逐项治理。
 
 ---
 
@@ -160,8 +160,8 @@ Apple ARG 2.5.1 明文："**Apps may only use public APIs and must run on the cu
 
 | # | 检查目标 | 命令 | 预期 |
 |---|----------|------|------|
-| S1 | 前端打包后无任何 AI 厂商密钥字符串 | `npm run build && grep -rE "sk-[A-Za-z0-9]{20,}\|OPENAI_API_KEY\|GEMINI_API_KEY\|DEEPSEEK.*API_KEY" dist/` | 0 命中 |
-| S2 | 浏览器代码不直接 import AI SDK | `rg -n "from ['\"]openai['\"]" src --glob "!src/server/**"` | 0 命中（`src/server/*` 是 serverless 共用服务端代码） |
+| S1 | 前端打包后无任何 AI 厂商密钥字符串 | `npm run build && grep -rE "sk-[A-Za-z0-9]{20,}\|DEEPSEEK.*API_KEY" dist/` | 0 命中 |
+| S2 | 浏览器代码不直连 AI | `rg "api[.]deepseek[.]com" src --glob "!src/server/**"` | 0 命中 |
 | S3 | 已运行的 `npm run lint:secrets` 通过 | 见 `scripts/check-secrets.mjs` | 通过 |
 | S4 | Supabase 仅 anon key 在前端，service_role 仅在 `api/*` | `grep -rn "service_role\|SUPABASE_SERVICE" src/` | 0 命中 |
 | S5 | `import.meta.env` 暴露面 | `grep -rn "VITE_" src/ \| grep -v "VITE_PUBLIC"` | 仅以 `VITE_PUBLIC_` 开头的 key 被打包 |
@@ -214,7 +214,7 @@ ARG 2.5.4：后台模式只能在你确实需要的场景声明（VoIP/audio/loc
 
 | # | 必备机制 | 来源条款 | 状态 | 行动 |
 |---|----------|----------|------|------|
-| M1 | AI / UGC 内容过滤（事前或事后） | ARG 1.2 / 5.1.2(i) | ❌ 无 | 在 `api/diary.ts`、`api/magic-pen-parse.ts`、`api/plant-generate.ts` 调用 OpenAI Moderation API 兜底（免费） |
+| M1 | AI / UGC 内容过滤（事前或事后） | ARG 1.2 / 5.1.2(i) | ❌ 无 | 在 `api/diary.ts`、`api/magic-pen-parse.ts`、`api/plant-generate.ts` 调用 本地内容安全检查 兜底 |
 | M2 | 用户可举报某条 AI 回应 / 某篇日报 | ARG 1.2.1 | ❌ 无 | UI 加长按菜单 → "举报"；后端落库 + 24h 内人工跟进 |
 | M3 | 客服联系方式公开 | ARG 1.5 | ❌ 待加 | App 内 Settings + App Store Connect 元数据都要有支持邮箱 |
 | M4 | 年龄分级 ≥ 12+ | ARG 1.3 | 待选 | 推荐 12+ 或 17+ |
@@ -257,10 +257,7 @@ ARG 2.5.4：后台模式只能在你确实需要的场景声明（VoIP/audio/loc
 ### 3.2 2026-07-31 后台证据与不可外推边界
 
 - Supabase：截图确认 Free Plan、无计划备份、无 PITR、无 Log Drain；Free 平台日志保留按当前定价规则为 1 天。不能由此宣称 Supabase 内部基础设施灾备副本绝对不存在。
-- OpenAI：截图确认 model feedback、evaluation/fine-tuning、inputs/outputs 共享全部关闭；Data retention 页为 API call logging `Enabled per call`，未见 ZDR/MAM 批准。现行代码对所有 OpenAI 请求显式设置 `store:false`；默认滥用监测仍可能保留最多 30 天。
-- Gemini：截图确认 `Tshine` 为 Tier 1 Postpay、GenerateContent 日志存储关闭；Interactions API 存储开启且默认 55 天，但 Seeday 不调用 Interactions。截图显示 0 logs，但未展开 Dataset 下拉框，因此“无 Dataset”尚未被证明。
 - DeepSeek：仍缺 Open Platform 的书面留存/训练/DPA 证据，不得写成零留存或绝不训练。
-- 证据目录：`C:\Users\yangy\Desktop\app数据合规截图supabase+gpt+gemini（ai供应商）`；对外提交时应复制到团队可访问的受控证据库，不要把 API key 全值放进审核备注。
 
 ### 3.1 隐私政策必须章节（针对 Seeday）
 
@@ -269,7 +266,7 @@ ARG 2.5.4：后台模式只能在你确实需要的场景声明（VoIP/audio/loc
 3. 收集的个人数据类别（日记原文、心情、设备 ID、邮箱、IP……）
 4. 使用目的（生成 AI 回应、统计、改进服务）
 5. 法律依据（EU 用户：GDPR Art.6 同意；US 用户：CCPA notice at collection）
-6. **第三方共享与子处理者列表**（逐家列出：Supabase / DeepSeek / OpenAI / Google Gemini / Vercel / Apple Push 等，写明所在国家）
+6. **第三方共享与子处理者列表**（逐家列出：Supabase / DeepSeek / Vercel / Apple Push 等，写明所在国家）
 7. 跨境传输（EU → 美国/中国 必须声明 SCC 或类似机制；提及 PIPL）
 8. 用户权利（访问/更正/删除/导出/反对/撤回同意）
 9. 数据保留期（账号删除后多久彻底删除）
@@ -359,7 +356,7 @@ ARG 2.5.4：后台模式只能在你确实需要的场景声明（VoIP/audio/loc
 
 ### 4.4 服务端（`api/*`）改造
 
-- [ ] 在 `api/diary.ts`、`api/magic-pen-parse.ts`、`api/plant-generate.ts` 接入 OpenAI Moderation API（免费），对**输入**和**输出**都过一遍
+- [ ] 在 `api/diary.ts`、`api/magic-pen-parse.ts`、`api/plant-generate.ts` 接入 本地内容安全检查，对**输入**和**输出**都过一遍
 - [x] `api/delete-account.ts` 已接入 [Sign in with Apple Token Revoke API](https://developer.apple.com/documentation/sign_in_with_apple/revoke_tokens)：iOS 删除前原生重新授权，服务端 code exchange + identity 核对 + revoke；提审部署前仍须在 Vercel 配齐独立的 `APPLE_SIGN_IN_KEY_ID` / `APPLE_SIGN_IN_PRIVATE_KEY`
 - [x] 所有现行第三方 AI 入口执行版本化 consent 校验：纯 AI 入口前端先拦截、服务端再次核验；植物混合功能在未同意时只走本地模板
 - [ ] 所有 `api/*` 入口加 zod schema 校验
@@ -405,7 +402,7 @@ ARG 2.5.4：后台模式只能在你确实需要的场景声明（VoIP/audio/loc
 | W1 | 跑 §2.1 / §2.4 / §2.7 全部自动化扫描，把 0 命中作为 baseline |
 | W2 | ✅ AI 首次明示同意、版本记录、调用门控与设置页撤回已完成；通用隐私/服务条款首次启动同意仍单独评估 |
 | W2 | AI 输出标识 UI + 内容举报入口 |
-| W2 | OpenAI Moderation API 兜底接入 `api/*` |
+| W2 | 本地内容安全检查 兜底接入 `api/*` |
 | W3 | 完成 App Privacy 问卷 + App Store Connect 元数据 + demo 账号准备 |
 | W3 | 写 §6 自动化扫描脚本接 CI |
 | W3 | 提交 TestFlight 内部测试，找几个三语母语者人工跑一遍合规自查表 |
@@ -417,7 +414,7 @@ ARG 2.5.4：后台模式只能在你确实需要的场景声明（VoIP/audio/loc
 
 1. ❌ 不要用任何 OTA 热更新（Capgo / CodePush / 自建 JS 下发） → DPLA 3.3.2 死亡红线
 2. ❌ 不要在 App Store 描述里出现"治疗""诊断""治愈""焦虑症""抑郁症"等医疗词
-3. ❌ 不要把 DeepSeek / OpenAI / Gemini API key 放到前端 / 任何打包产物里
+3. ❌ 不要把 DeepSeek API key 放到前端 / 任何打包产物里
 4. ❌ 不要让 4+ / 9+ 用户接触 AI 自由生成内容
 5. ❌ 不要在隐私政策没列举的厂商之外发用户数据
 6. ❌ 不要做"模仿其他知名日记 App 的 UI/icon/名称"

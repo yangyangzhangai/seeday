@@ -550,7 +550,7 @@ export default config;
 npx supabase init
 
 # 2. 配置密钥
-npx supabase secrets set DEEPSEEK_API_KEY=xxx OPENAI_API_KEY=xxx GEMINI_API_KEY=xxx
+npx supabase secrets set DEEPSEEK_API_KEY=xxx
 
 # 3. 部署仍在使用中的函数
 

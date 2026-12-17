@@ -405,7 +405,7 @@ describe('annotation-handler', () => {
       return {
         ok: false,
         status: 503,
-        text: async () => 'mocked non-gemini fetch',
+        text: async () => 'mocked provider fetch',
       } as Response;
     });
     chatCompletionsCreateMock.mockResolvedValueOnce({

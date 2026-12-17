@@ -222,8 +222,8 @@ const activeRecord = useMemo(() => {
 
 | 层级 | 文件 | 说明 |
 |------|------|------|
-| Serverless | `api/classify.ts` | 会员分类使用 DeepSeek；待办拆解按语言路由 DeepSeek / Gemini |
-| Serverless | `src/server/annotation-handler.ts` | AI 批注按语言路由 DeepSeek / OpenAI |
+| Serverless | `api/classify.ts` | 会员分类使用 DeepSeek；待办拆解统一使用 DeepSeek |
+| Serverless | `src/server/annotation-handler.ts` | AI 批注统一使用 DeepSeek |
 | 前端 Client | `src/api/client.ts` | 统一 `postJson` 封装 |
 | 共用基础 | `src/server/http.ts` | CORS、method 校验、`jsonError` 工具 |
 
@@ -631,13 +631,13 @@ unparsed（无法分类）：以下情况归入此类：
 
 #### AI 模型选择
 
-魔法笔复用项目的 DeepSeek runtime，当前默认模型为 `deepseek-chat`。服务商、模型和环境变量的唯一事实源是 `docs/AI_USAGE_INVENTORY.md`。
+魔法笔复用项目的 DeepSeek runtime，当前默认模型为 `deepseek-flash`。服务商、模型和环境变量的唯一事实源是 `docs/AI_USAGE_INVENTORY.md`。
 
 调用参数：
 
 ```ts
 {
-  model: 'deepseek-chat',
+  model: 'deepseek-flash',
   temperature: 0.2,    // 低温度保证结构化输出稳定
   max_tokens: 2048,
   stream: false,
@@ -1305,7 +1305,7 @@ chat_magic_pen_service_unavailable: 'Service temporarily unavailable',
 
 1. 聊天页入口（`ChatInputBar` 按钮 + `ChatPage` 状态）
 2. `MagicPenSheet` 完整交互（草稿编辑、冲突提示、部分失败重试）
-3. `/api/magic-pen-parse` serverless endpoint（DeepSeek `deepseek-chat`）
+3. `/api/magic-pen-parse` serverless endpoint（DeepSeek `deepseek-flash`）
 4. `src/api/client.ts` 新增 `callMagicPenParseAPI()`
 5. `magicPenDraftBuilder.ts`：AI 结果 → 标准 draft + 校验
 6. 活动草稿编辑与时间补全

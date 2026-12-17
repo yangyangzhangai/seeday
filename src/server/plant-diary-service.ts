@@ -292,20 +292,20 @@ async function runRequest(
   try {
     const lang = normalizeAiCompanionLang(input.lang) as Lang;
     const response = await fetch(`${runtime.baseURL}/chat/completions`, {
-      method: 'POST',
+      method: 'POST', redirect: 'error',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: runtime.model,
         ...aiChatRequestOptions(runtime.provider),
         messages: buildMessages(input),
-        temperature: runtime.provider === 'deepseek' ? 1.0 : 0.8,
-        max_tokens: runtime.provider === 'deepseek' ? 256 : 280,
+        temperature: 1.0,
+        max_tokens: 256,
         stream: false,
       }),
       signal: controller.signal,
     });
 
-    if (!response.ok) throw new Error(`API ${response.status}: ${await response.text()}`);
+    if (!response.ok) throw new Error('plant_api_' + response.status);
 
     const payload = await response.json();
     const raw = removeThinkingTags(payload.choices?.[0]?.message?.content ?? '').trim();

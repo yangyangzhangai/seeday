@@ -282,7 +282,7 @@ async function callProvider(
 
   try {
     const response = await fetchWithTimeout(apiUrl, {
-      method: 'POST',
+      method: 'POST', redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,

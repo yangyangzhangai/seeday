@@ -55,7 +55,6 @@ describe('api/magic-pen-parse handler', () => {
   const originalMagicPenApiKey = process.env.MAGIC_PEN_DEEPSEEK_API_KEY;
   const originalDeepSeekBaseUrl = process.env.DEEPSEEK_BASE_URL;
   const originalMagicPenBaseUrl = process.env.MAGIC_PEN_DEEPSEEK_BASE_URL;
-  const originalMagicPenModel = process.env.MAGIC_PEN_MODEL;
   const originalTimeout = process.env.MAGIC_PEN_TIMEOUT_MS;
 
   beforeEach(() => {
@@ -63,7 +62,6 @@ describe('api/magic-pen-parse handler', () => {
     delete process.env.MAGIC_PEN_DEEPSEEK_API_KEY;
     delete process.env.DEEPSEEK_BASE_URL;
     delete process.env.MAGIC_PEN_DEEPSEEK_BASE_URL;
-    delete process.env.MAGIC_PEN_MODEL;
     delete process.env.MAGIC_PEN_TIMEOUT_MS;
     vi.clearAllMocks();
   });
@@ -73,7 +71,6 @@ describe('api/magic-pen-parse handler', () => {
     process.env.MAGIC_PEN_DEEPSEEK_API_KEY = originalMagicPenApiKey;
     process.env.DEEPSEEK_BASE_URL = originalDeepSeekBaseUrl;
     process.env.MAGIC_PEN_DEEPSEEK_BASE_URL = originalMagicPenBaseUrl;
-    process.env.MAGIC_PEN_MODEL = originalMagicPenModel;
     process.env.MAGIC_PEN_TIMEOUT_MS = originalTimeout;
     vi.unstubAllGlobals();
   });
