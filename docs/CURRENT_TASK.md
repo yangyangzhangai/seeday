@@ -1,14 +1,14 @@
 # CURRENT TASK (Session Resume Anchor)
 
-2026-12-17 · B-10 已实现 V2 验签、去重及订阅状态事务。下一步按[会员规格第 5 节](MEMBERSHIP_SPEC.md)执行数据库迁移、服务器配置、两环境 Apple 投递与实单测试。旧基线记录不表示已部署。
+2026-12-17 · [326c8ea](https://github.com/yangyangzhangai/seeday/commit/326c8eae514933f9d5db0cfd4001335d120b55e3) 已推送，[GitHub Quality](https://github.com/yangyangzhangai/seeday/actions/runs/50076450680) 与两个 Vercel 项目均报成功。生产、沙盒路径空 POST 各返回 400，普通订阅接口无令牌返回 401。仅证实路由已上线。尚未核实云端变量、Supabase 迁移、Apple 签名投递、真实交易及 iOS 真机。
 
-2026-12-17 · 八类 AI 三语仅调用 DeepSeek。已删除其他适配器、SDK、切换开关与旧参数，限制官方主机并拒绝跳转。三语说明和部署指引已同步。以下旧版本记录仅供追溯，现行配置见 [AI 清单](AI_USAGE_INVENTORY.md)。线上变量与部署待核。
+2026-12-17 · B-10 已实现 V2 验签、去重及订阅状态事务。下一步按[会员规格第 5 节](MEMBERSHIP_SPEC.md)执行数据库迁移、服务器配置、两环境 Apple 投递与实单测试。暂缓送审。
+
+2026-12-17 · 八类 AI 三语仅调用 DeepSeek。已删除其他适配器、SDK、切换开关与旧参数，限制官方主机并拒绝跳转。三语说明和部署指引已同步。以下旧版本记录仅供追溯，现行配置见 [AI 清单](AI_USAGE_INVENTORY.md)。线上密钥和实际调用待核。
 
 2026-12-17 · 全应用手动保存成功后显示两秒三语提示，沿用 app-body 和主题绿。自动保存静默，本机优先的记录仍可能等待云同步。
 
-2026-12-16 · 基于 GitHub main@5aa6b4b 的本地修复。B-01 至 B-03 已在基线，B-04 至 B-12 本地改动及剩余验收见[审核记录](SEEDAY_B_CODE_AUDIT.md)和[条款矩阵](APPLE_REVIEW_CLAUSE_MATRIX.md)。下一步先做[数据库只读盘点](../scripts/seeday_review_preflight.sql)，再核验测试环境、真机与商店。三语文案为待确认草案。未部署，暂缓送审。
-
-2026-12-17 · 远端 main 仍为 5aa6b4b。本地追加反馈权限、账号写入隔离、补传去重、同意查询异常处理和旧数据回填保护。119 个文件共 911 项测试通过，数据库模拟 27 项通过。先按[验收和部署顺序](SEEDAY_B_CODE_AUDIT.md)核实真实环境。反馈读取要先上线服务端及新看板，再限制客户端直读。禁止把本地演练当成生产证据。
+本轮 120 个文件共 921 项测试通过，数据库模拟 49 项通过。先按[验收和部署顺序](SEEDAY_B_CODE_AUDIT.md)核实真实环境。反馈读取要先上线服务端及新看板，再限制客户端直读。禁止把本地演练当成生产证据。
 
 Last Updated: 2026-12-17
 Owner: current working session

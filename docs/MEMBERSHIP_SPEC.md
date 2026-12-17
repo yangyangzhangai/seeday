@@ -50,7 +50,7 @@
 
 ## 5. B-10 订阅生命周期与上线验收
 
-2026-12-17 的实现复用 [subscription](../api/subscription.ts)，尚缺线上证据。下列地址用于部署完成后在 [App Store Connect](https://developer.apple.com/help/app-store-connect/configure-in-app-purchase-settings/enter-server-urls-for-app-store-server-notifications/) 的 App 信息中分别选择 Version 2。Supabase 项目根地址无法执行本接收逻辑。
+2026-12-17 的实现复用 [subscription](../api/subscription.ts)，已验证两个公网入口拒绝空请求。Apple 投递和权益写入待测。下列地址用于部署完成后在 [App Store Connect](https://developer.apple.com/help/app-store-connect/configure-in-app-purchase-settings/enter-server-urls-for-app-store-server-notifications/) 的 App 信息中分别选择 Version 2。Supabase 项目根地址无法执行本接收逻辑。
 
 | 环境 | 服务器 URL |
 | --- | --- |

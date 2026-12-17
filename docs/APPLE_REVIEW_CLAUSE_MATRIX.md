@@ -148,7 +148,7 @@ O1–O6 为本表局部编号，和双人计划的资料编号分开，交叉核
 | 编号与条款 | A/B、范围与地区 | 本地复测 | 尚缺证据 |
 | --- | --- | --- | --- |
 | E4 · §1.2、1.6、2.1、5.1.1 | A05/A07、B01/B02/B03/B06。合成账号，未指定商店 | [反馈服务端权限](../src/server/feedback-dashboard.test.ts)、[资料队列](../src/store/authMetadataQueue.test.ts)、[图片补传](../src/store/useOutboxStore.test.ts)通过。全量共 119 个文件、911 项通过 | 真实角色、举报处理和切号复测，含公开支持页 |
-| E5 · §1.6、3.1.1、3.1.2、5.1.1 | A05/A06/A08、B02/B06/B07/B08。内存 PostgreSQL，不涉及实际地区 | [27 项 SQL 断言](../scripts/verify-review-sql.mjs)通过，图片隔离、反馈、账号状态、统计及唯一交易归属均有覆盖 | 生产 schema、Storage 缓存、真实迁移记录及沙盒交易。数据库验证不覆盖 Apple 账号验证或扣款 |
+| E5 · §1.6、3.1.1、3.1.2、5.1.1 | A05/A06/A08、B02/B06/B07/B08。内存 PostgreSQL，不涉及实际地区 | [49 项 SQL 断言](../scripts/verify-review-sql.mjs)通过，图片隔离、反馈、账号状态、统计及唯一交易归属均有覆盖 | 生产 schema、Storage 缓存、真实迁移记录及沙盒交易。数据库验证不覆盖 Apple 账号验证或扣款 |
 | E6 · §2.5.19、5.1.2(i) | A02/A07、B03/B04/B05。模拟上游，未指定商店 | [植物测试](../src/server/plant-consent.test.ts)七种禁用情况均未调用 AI 服务，有效许可调用一次。[待办拆解](../src/server/ai-request-contract.test.ts)两家供应商报错均不暴露响应正文 | 实际部署配置、供应商留存、撤回后多设备表现、Release 日志和真实发行区 |
 
 ## 下一次更新所需证据

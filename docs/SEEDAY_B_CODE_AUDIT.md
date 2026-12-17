@@ -2,7 +2,9 @@
 
 ## 2026-12-17 · 复测与新增修复
 
-**暂缓送审。** 基于 5aa6b4b 的审核改动已提交。B-10 包含订阅展示与服务端生命周期。见[上线依赖、两条通知 URL 与 A/B 实测分工](MEMBERSHIP_SPEC.md)。未核实生产迁移、部署、Swift 编译及真实交易。
+**暂缓送审。** 基于 5aa6b4b 的审核改动已提交。B-10 包含订阅展示与服务端生命周期。见[上线依赖、两条通知 URL 与 A/B 实测分工](MEMBERSHIP_SPEC.md)。
+
+2026-12-17 · [326c8ea](https://github.com/yangyangzhangai/seeday/commit/326c8eae514933f9d5db0cfd4001335d120b55e3) 已推送，[GitHub Quality](https://github.com/yangyangzhangai/seeday/actions/runs/50076450680) 与两个 Vercel 项目均报成功。生产、沙盒路径空 POST 各返回 400，普通订阅接口无令牌返回 401。仅证实路由已上线。尚未核实云端变量、Supabase 迁移、Apple 签名投递、真实交易及 iOS 真机。
 
 | 问题和职责 | 本次补修 | 取得的本地证据 | 仍需执行 |
 | --- | --- | --- | --- |
@@ -14,9 +16,9 @@
 
 ### 本地复测结果与复现方法
 
-- `npm run test:unit -- --maxWorkers=3 --minWorkers=1` 通过 119 个文件、911 项，0 失败、0 跳过。此前构建并发运行时中文批注用例曾超时一次。未调整超时，单跑该文件 16 项通过，本轮全量也通过。
+- npm run test:unit 通过 120 个文件、921 项，包含 16 项 V2 测试与 4 项订阅接口测试。
 - 前端、Node 和服务端分别按对应 tsconfig 检查通过。Web 与 iOS 网页资源构建通过，iOS public 内 0 个 .map。storyboard 能解析到 SeedayBridgeViewController。仍需 Xcode 检查实际原生注册和交易。
-- [隔离 SQL 检查](../scripts/verify-review-sql.mjs)使用内存 PostgreSQL。用合成的 auth.users、Storage 表、目录函数与角色模拟项目环境，先查空环境，再对归属、反馈、统计、私有桶、账号状态各执行两次迁移，最后再查。27 项断言通过，包含不同账号、匿名和服务角色。没有访问远端数据库、对象存储、CDN 或 PostgREST。
+- [隔离 SQL 检查](../scripts/verify-review-sql.mjs)使用内存 PostgreSQL。用合成的 auth.users、Storage 表、目录函数与角色模拟项目环境，先查空环境，再对归属、反馈、统计、私有桶、账号状态及订阅生命周期各执行两次迁移，最后再查。49 项断言通过，包含不同账号、匿名和服务角色。没有访问远端数据库、对象存储、CDN 或 PostgREST。
 - 本地复跑可在仓库根目录执行下列命令。只在被忽略的独立缓存安装验证依赖，不改变应用依赖和锁文件。
 
 ```powershell

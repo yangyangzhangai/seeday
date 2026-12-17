@@ -2,7 +2,7 @@
 
 这是 Seeday 仓库的 AI/LLM 唯一入口文档。**每次新会话开始时，必须先读完本文件，再做任何其他事情。**
 
-> 本文件是 `LLM.md` 的 Claude Code 专用副本，由 Claude Code 在启动时自动加载。内容与 `LLM.md` 保持同步，**以 `LLM.md` 为主版本**，修改时两份同步更新。
+> 以 `LLM.md` 为主版本，`AGENTS.md` 与 `CLAUDE.md` 是内容一致的入口副本。
 
 ---
 
@@ -18,7 +18,7 @@
 
 依次读取以下 4 个文件，建立全局上下文：
 
-1. **本文件 `CLAUDE.md`**：权威顺序、硬性约束、禁止事项（正在读）
+1. **本文件 `LLM.md`**：权威顺序、硬性约束、禁止事项（正在读）
 2. **`docs/CURRENT_TASK.md`**：当前任务焦点与断点恢复锚点
 3. **`docs/PROJECT_MAP.md`**：目录结构、边界、核心路径
 4. **`docs/SEEDAY_DEV_SPEC.md`**：iOS 开发规范（技术栈、分层架构、移动端 UI、App Store 审核规避）
@@ -50,7 +50,7 @@
 
 如果两份文档存在冲突，以下顺序靠前的为准：
 
-1. `LLM.md` / `CLAUDE.md`（本文件）
+1. `LLM.md`（本文件）
 2. `docs/CURRENT_TASK.md`
 3. `docs/PROJECT_MAP.md`
 4. 各模块 `README.md` / `DOC-DEPS:` 头声明
@@ -136,12 +136,12 @@ npm run build                   # 构建验证（关键改动后执行）
 | 路由 / 页面入口变更 | `docs/PROJECT_MAP.md` + 对应 `src/features/*/README.md`（如已存在）|
 | API 请求/响应契约变更 | `api/README.md` + `src/api/README.md`（如已存在）|
 | Store action / state 变更 | `src/store/README.md` |
-| 目录结构 / 边界变更 | `LLM.md` + `CLAUDE.md` + `docs/PROJECT_MAP.md` |
+| 目录结构 / 边界变更 | `LLM.md` + `AGENTS.md` + `CLAUDE.md` + `docs/PROJECT_MAP.md` |
 | 任意 `src/**` 或 `api/**` 代码改动 | `docs/CHANGELOG.md`<br>`docs/CURRENT_TASK.md` |
 
 新增关键文件时，必须在文件头 20 行内包含 `DOC-DEPS:` 声明。
 
-> **注意**：`LLM.md` 与 `CLAUDE.md` 内容必须保持同步，改动 `LLM.md` 后同步覆盖 `CLAUDE.md`。
+> **注意**：修改 `LLM.md` 后同步覆盖 `AGENTS.md` 和 `CLAUDE.md`。
 
 ---
 
@@ -151,7 +151,7 @@ npm run build                   # 构建验证（关键改动后执行）
 2. 禁止在 `src/features/*` 之外新建页面组件
 3. 禁止在结构或接口变更后跳过 `npm run lint:docs-sync`
 4. 禁止硬编码密钥、硬编码中文字符串、硬编码日期格式
-5. 禁止在 `LLM.md` 或 `CLAUDE.md` 中写入线上服务的完整 URL（敏感信息走内部渠道）
+5. 禁止在 `LLM.md`、`AGENTS.md` 或 `CLAUDE.md` 中写入线上服务的完整 URL（敏感信息走内部渠道）
 
 ---
 

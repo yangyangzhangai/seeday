@@ -1,8 +1,10 @@
 # Changelog
 
+2026-12-17 · [326c8ea](https://github.com/yangyangzhangai/seeday/commit/326c8eae514933f9d5db0cfd4001335d120b55e3) 已推送，[GitHub Quality](https://github.com/yangyangzhangai/seeday/actions/runs/50076450680) 与两个 Vercel 项目均报成功。生产、沙盒路径空 POST 各返回 400，普通订阅接口无令牌返回 401。仅证实路由已上线。尚未核实云端变量、Supabase 迁移、Apple 签名投递、真实交易及 iOS 真机。 本地 921 项单测、49 项 SQL 断言、类型、密钥扫描、Web 和 iOS 网页资源构建通过。
+
 2026-12-17 · B-10 · 购买和恢复改用 Apple 签名交易，复用订阅端点处理 V2。按环境独立记账，沙盒写权益需专用账号。增加 SQL 迁移、模拟回归与 Apple TEST 脚本。iOS API 切至 www 直连地址。见[交接与回退](MEMBERSHIP_SPEC.md)。
 
-2026-12-17 · 八类 AI 三语仅调用 DeepSeek。已删除其他适配器、SDK、切换开关与旧参数，限制官方主机并拒绝跳转。三语说明和部署指引已同步。以下旧版本记录仅供追溯，现行配置见 [AI 清单](AI_USAGE_INVENTORY.md)。线上变量与部署待核。
+2026-12-17 · 八类 AI 三语仅调用 DeepSeek。已删除其他适配器、SDK、切换开关与旧参数，限制官方主机并拒绝跳转。三语说明和部署指引已同步。以下旧版本记录仅供追溯，现行配置见 [AI 清单](AI_USAGE_INVENTORY.md)。线上密钥和实际调用待核。
 
 2026-12-17 · 全应用手动保存成功后显示两秒三语提示，沿用 app-body 和主题绿。自动保存静默，本机优先的记录仍可能等待云同步。
 
