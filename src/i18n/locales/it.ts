@@ -4,6 +4,7 @@ const itBase = {
     app_name: 'Seeday',
     confirm: 'Conferma',
     cancel: 'Annulla',
+    save_success: 'Salvataggio riuscito',
     save: 'Salva',
     delete: 'Elimina',
     retry: 'Riprova',

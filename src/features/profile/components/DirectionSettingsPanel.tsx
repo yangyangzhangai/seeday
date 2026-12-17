@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/features/report/README.md
+import { showSaveSuccess } from '../../../components/feedback/SaveNotice';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -149,6 +150,7 @@ export const DirectionSettingsPanel: React.FC<DirectionSettingsPanelProps> = ({ 
     setIsSaving(true);
     try {
       await setDirectionOrder(stableDraft);
+      showSaveSuccess();
       void reportTelemetryEvent('root_direction_saved', buildDirectionTelemetryPayload(stableDraft));
       onClose();
     } catch {

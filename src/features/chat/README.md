@@ -131,3 +131,5 @@ Deletion consistency:
 - `dateCache` is now `Record<string, Message[]>` (persisted directly), no `Map`/dual-cache path.
 - Date switch path is local-first: `fetchMessagesByDate()` renders cached day instantly, then runs `_refreshDateSilently(dateStr)` in background.
 - Realtime message sync updates `dateCache` for all dates, but only mutates visible `messages` when event date matches `activeViewDateStr`.
+
+Manual Save actions use the shared two-second SaveNotice after an accepted edit. Local-first edits can still be awaiting cloud sync. Automatic saves stay silent.

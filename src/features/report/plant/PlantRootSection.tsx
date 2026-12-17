@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/features/report/README.md
+import { showSaveSuccess } from '../../../components/feedback/SaveNotice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format, isSameDay } from 'date-fns';
 import { useTranslation } from 'react-i18next';
@@ -184,6 +185,9 @@ export const PlantRootSection: React.FC<PlantRootSectionProps> = ({
     setIsDiarySaving(true);
     try {
       await persistDiaryNote();
+      const id = todayDailyReport?.id ?? pendingDiaryReportIdRef.current;
+      const latest = useReportStore.getState().reports.find(item => item.id === id);
+      if (latest && latest.userNote === myDiaryText) showSaveSuccess();
     } finally {
       isClosingDiaryEditorRef.current = true;
       setIsDiarySaving(false);
@@ -193,7 +197,7 @@ export const PlantRootSection: React.FC<PlantRootSectionProps> = ({
         isClosingDiaryEditorRef.current = false;
       }, 0);
     }
-  }, [isMyDiaryEditable, persistDiaryNote]);
+  }, [isMyDiaryEditable, persistDiaryNote, todayDailyReport, myDiaryText]);
 
   useEffect(() => {
     if (isMyDiaryEditable) return;

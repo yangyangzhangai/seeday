@@ -128,3 +128,5 @@ Summary helpers `generateActionSummary` and `generateMoodSummary` in `reportHelp
 
 - Report, plant, diary viewer, calendar, and modal controls with a visible shell opt into `.app-glass-button` or the shared inline base.
 - Unframed calendar headings, image/text triggers, and bare icons are excluded; report colors, radii, dimensions, and semantic states remain authoritative.
+
+Manual Save actions use the shared two-second SaveNotice after an accepted edit. Local-first edits can still be awaiting cloud sync. Automatic saves stay silent.

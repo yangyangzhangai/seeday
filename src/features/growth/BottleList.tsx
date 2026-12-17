@@ -1,3 +1,4 @@
+import { showSaveSuccess } from '../../components/feedback/SaveNotice';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
@@ -61,6 +62,7 @@ export const BottleList = () => {
       setAddError(t('growth_bottle_name_duplicate'));
       return;
     }
+    showSaveSuccess();
     setAddError('');
     setShowAdd(false);
     if (type === 'habit') {

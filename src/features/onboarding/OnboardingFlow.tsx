@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/store/useAuthStore.ts -> src/types/userProfile.ts
+import { showSaveSuccess } from '../../components/feedback/SaveNotice';
 import { refreshMembershipFromServer } from '../../store/membershipActions';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
@@ -635,8 +636,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       classSchedule: hasClass ? buildClassSchedule(routine.classStart, routine.classEnd) : undefined,
       reminderEnabled: routine.remindMe,
     };
-    void updateUserProfile({ manual });
+    const saveResult = updateUserProfile({ manual });
     await handleRequestNotificationPermission();
+    if (!(await saveResult).error) showSaveSuccess();
     setSaving(false);
     handleComplete();
   };

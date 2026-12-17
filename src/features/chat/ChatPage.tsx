@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
+import { showSaveSuccess } from '../../components/feedback/SaveNotice';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { playSound } from '../../services/sound/soundService';
 import { useSearchParams } from 'react-router-dom';
@@ -304,7 +305,7 @@ export const ChatPage = () => {
   }, []);
 
   const handleSave = async () => {
-    if (!editContent || !editStartTime || !editEndTime) return;
+    if (!editContent.trim() || !editStartTime || !editEndTime) return;
     const parseTime = (s: string) => new Date(s).getTime();
     const startMs = parseTime(editStartTime);
     const endMs = parseTime(editEndTime);
@@ -316,6 +317,7 @@ export const ChatPage = () => {
     let shouldCloseModal = false;
     try {
       if (editingId) {
+        if (!useChatStore.getState().messages.some(item => item.id === editingId)) return;
         await updateActivity(editingId, editContent, startMs, endMs, {
           keepOngoing: editWasOngoing && !editEndTimeTouched,
         });
@@ -334,6 +336,7 @@ export const ChatPage = () => {
       throw error;
     } finally {
       if (shouldCloseModal) {
+        showSaveSuccess();
         setEditingId(null);
         setInsertingAfterId(null);
         setEditWasOngoing(false);

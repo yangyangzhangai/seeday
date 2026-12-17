@@ -3,6 +3,7 @@ const enCore = {
     app_name: 'Seeday',
     confirm: 'Save',
     cancel: 'Cancel',
+    save_success: 'Saved successfully',
     save: 'Save',
     delete: 'Delete',
     retry: 'Retry',

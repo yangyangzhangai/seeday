@@ -1,3 +1,4 @@
+import { showSaveSuccess } from '../../components/feedback/SaveNotice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { openAiReport } from '../../store/feedbackActions';
 import { useTranslation } from 'react-i18next';
@@ -403,11 +404,13 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
     setIsMyDiarySaving(true);
     try {
       await persistMyDiaryNote();
+      const latest = useReportStore.getState().reports.find(item => item.id === selectedReport?.id);
+      if (latest && latest.userNote === editableMyDiaryText) showSaveSuccess();
     } finally {
       setIsMyDiarySaving(false);
       setIsMyDiaryEditing(false);
     }
-  }, [isMyDiaryEditable, persistMyDiaryNote]);
+  }, [isMyDiaryEditable, persistMyDiaryNote, selectedReport, editableMyDiaryText]);
 
   useEffect(() => {
     let cancelled = false;

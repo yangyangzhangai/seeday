@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/profile/README.md
+import { showSaveSuccess } from '../../../components/feedback/SaveNotice';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../../../store/useAuthStore';
@@ -50,6 +51,7 @@ export const RegionSettingsPanel: React.FC<RegionSettingsPanelProps> = ({ onClos
       setErrorText(t('profile_region_save_error'));
       return false;
     }
+    showSaveSuccess();
     return true;
   };
 

@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/*/README.md
+import { SaveNotice } from './components/feedback/SaveNotice';
 import { AiReportSheet } from './features/profile/components/FeedbackPanel';
 import { monitorMembership } from './store/membershipActions';
 import React, { useEffect } from 'react';
@@ -438,6 +439,7 @@ function App() {
 
   return (
     <HashRouter>
+      <SaveNotice key={owner} />
       <AiReportSheet />
       <Routes>
         <Route

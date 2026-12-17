@@ -96,3 +96,5 @@ UpgradePage
 
 - Profile controls with a visible rounded or circular shell opt into `.app-glass-button` or the shared inline base across main, secondary, membership, and dialog surfaces.
 - Unframed rows, avatar/image triggers, text actions, and bare icons are excluded; Profile colors, radii, dimensions, toggles, and semantic states remain authoritative.
+
+Manual Save actions use the shared two-second SaveNotice after an accepted edit. Local-first edits can still be awaiting cloud sync. Automatic saves stay silent.

@@ -1,3 +1,4 @@
+import { showSaveSuccess } from '../../components/feedback/SaveNotice';
 import { useState, useRef, useEffect, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlarmClock, Check, Pin, Play, X } from 'lucide-react';
@@ -209,9 +210,9 @@ export const GrowthTodoCard = ({
 
   const confirmExpandedEdits = async () => {
     triggerLightHaptic();
-    if (isEditingTitle) {
-      await commitTitle();
-    }
+    if (isEditingTitle && !titleDraft.trim()) return;
+    if (isEditingTitle) await commitTitle();
+    showSaveSuccess();
     setExpanded(false);
   };
 
@@ -557,6 +558,7 @@ export const GrowthTodoCard = ({
               data-no-drag="true"
               aria-label={t('confirm')}
               title={t('confirm')}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();

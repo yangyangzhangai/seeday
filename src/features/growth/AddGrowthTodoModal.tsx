@@ -1,3 +1,4 @@
+import { showSaveSuccess } from '../../components/feedback/SaveNotice';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
@@ -92,6 +93,7 @@ export const AddGrowthTodoModal = ({ isOpen, onClose, onAdd, defaultValues }: Pr
       recurrence,
       recurrenceDays: recurrence === 'weekly' ? recurrenceDays : undefined,
     });
+    showSaveSuccess();
     // Reset form
     setTitle('');
     setPriority('medium');

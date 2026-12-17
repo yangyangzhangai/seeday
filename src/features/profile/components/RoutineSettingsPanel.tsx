@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/types/userProfile.ts
+import { showSaveSuccess } from '../../../components/feedback/SaveNotice';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -408,12 +409,12 @@ export const RoutineSettingsPanel: React.FC<Props> = ({ plain = false, page = fa
       classScheduleSource: hasClass ? 'manual' : undefined,
     };
     const { error } = await updateUserProfile({ manual: { ...baseManual, ...v2Extra } as UserProfileManualV2 });
-    if (error) {
-      // Keep local save result; cloud sync can retry later.
-      console.warn('[RoutineSettingsPanel] local save done, cloud sync failed:', error);
-    }
     setSaving(false);
-    setSaveText(t('profile_routine_saved'));
+    if (error) {
+      setSaveText(t('profile_user_profile_save_failed'));
+      return;
+    }
+    showSaveSuccess();
     if (options?.afterSave) {
       setTimeout(options.afterSave, 600);
     }

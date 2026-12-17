@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/types/userProfile.ts
+import { showSaveSuccess } from '../../../components/feedback/SaveNotice';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ChevronDown, ChevronUp, BookMarked } from 'lucide-react';
@@ -60,7 +61,8 @@ export const UserProfilePanel: React.FC<Props> = ({
     setSaveText('');
     const nextManual = buildAIMemoryManualPayload(userProfileV2?.manual, { freeText });
     const { error } = await updateUserProfile({ manual: nextManual });
-    setSaveText(error ? t('profile_user_profile_save_failed') : t('profile_user_profile_saved'));
+    if (error) setSaveText(t('profile_user_profile_save_failed'));
+    else showSaveSuccess();
   };
 
   const handleToggleMemory = () => {

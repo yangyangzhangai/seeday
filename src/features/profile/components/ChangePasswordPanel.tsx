@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> src/features/profile/README.md
+import { showSaveSuccess } from '../../../components/feedback/SaveNotice';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { InfoSheetPanel } from './InfoSheetPanel';
@@ -59,6 +60,7 @@ export const ChangePasswordPanel: React.FC<Props> = ({ hasEmailIdentity, onClose
       return;
     }
     setStatus('success');
+    showSaveSuccess();
   };
 
   return (
@@ -103,9 +105,6 @@ export const ChangePasswordPanel: React.FC<Props> = ({ hasEmailIdentity, onClose
 
       {errorMsg && (
         <p className="app-caption mt-3 text-red-500">{errorMsg}</p>
-      )}
-      {status === 'success' && (
-        <p className="app-caption mt-3 text-[#5F7A63]">{t('change_password_success')}</p>
       )}
 
       <button

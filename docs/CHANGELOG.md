@@ -1,5 +1,7 @@
 # Changelog
 
+2026-12-17 · 全应用手动保存成功后显示两秒三语提示，沿用 app-body 和主题绿。自动保存静默，本机优先的记录仍可能等待云同步。
+
 ## 2026-12-17 · B 角色复测与补修
 
 再次核对 [GitHub main](https://github.com/yangyangzhangai/seeday/commit/5aa6b4bda950abfbd850178c878fdd34c39e5355)，仍是 5aa6b4b。本轮在 12 月 16 日的本地改动上继续。见[问题、修复和复测](SEEDAY_B_CODE_AUDIT.md)与[条款证据 E4 至 E6](APPLE_REVIEW_CLAUSE_MATRIX.md)。

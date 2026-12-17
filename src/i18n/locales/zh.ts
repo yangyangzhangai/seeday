@@ -4,6 +4,7 @@ const zhBase = {
     app_name: 'Seeday',
     confirm: '确认',
     cancel: '取消',
+    save_success: '保存成功',
     save: '保存',
     delete: '删除',
     retry: '重试',
