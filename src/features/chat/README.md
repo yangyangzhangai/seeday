@@ -1,5 +1,7 @@
 # Chat Module
 
+2026-12-18 · 日记图片首次上传和离线补传都使用与头像一致的 `cacheControl: 0`，保留私有引用、旧链接按账号读取和补传前后复核。
+
 2026-12-18 · 聊天选图保留私有存储引用，选图、上传和补传均检查发起账号。补传完成后若对应图片已被替换或删除，不再回写。
 
 2026-12-16 · Chat date loads only replace the currently selected day. Draft restoration requires the scoped key. Magic Pen keeps rejected inserts in the failed draft list. Deletions supersede pending writes. Crop, upload and deferred image retries recheck the active login. Public image access still needs separate server-side review.

@@ -143,6 +143,7 @@ describe('useOutboxStore', () => {
     const update = queuePhoto();
     supabaseMocks.upload.mockResolvedValue({ error: null });
     await useOutboxStore.getState().flush('u1');
+    expect(supabaseMocks.upload).toHaveBeenCalledWith('u1/photo.jpg', expect.any(Blob), expect.objectContaining({ cacheControl: '0' }));
     expect(update).toHaveBeenCalledWith('m1', 'imageUrl2', 'seeday://storage/seeday-images/u1/photo.jpg');
     expect(useOutboxStore.getState().entries).toEqual([]);
   });

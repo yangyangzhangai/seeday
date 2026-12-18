@@ -1,5 +1,11 @@
 # Profile Module
 
+2026-12-18 · Public pages
+
+- `PublicInfoPage.tsx` renders privacy, terms and help without the authenticated application. The public entry shares translation resources and legal text with the sheets, using a separate language instance. The language menu does not write account preferences.
+- Public routes are allowlisted in `publicPageRoute.ts`. Changing between public and signed-in routes reloads the correct entry. The regular help form stays inside the app.
+- Public privacy text distinguishes per-account, per-device optional input metrics from separate operational events. Consent remains on the existing DeepSeek version. See `publicInfoPage.test.tsx` and `src/lib/privacyRelease.test.ts`.
+
 2026-12-18 · `useMembershipSync` handles a pending checkout on the upgrade page. Purchase and restore results refresh server-owned membership via the store. Only a confirmed ownership mismatch advances to another candidate after a failed restore request.
 
 2026-12-16 · Avatar and profile updates check their originating login. Opt-out clears pending and delivered local reminders and invalidates the opaque token used for notification actions. Recovery handles each supported StoreKit transaction in a pending batch. Expired plan metadata alone cannot grant Plus.

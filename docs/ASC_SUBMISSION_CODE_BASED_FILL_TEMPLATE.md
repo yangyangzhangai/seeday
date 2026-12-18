@@ -4,8 +4,10 @@
 
 # App Store Connect 提审填写模板（基于当前代码）
 
-Last Updated: 2026-07-31
+Last Updated: 2026-12-18
 Source: current codebase plus the Supabase control-panel screenshots captured on 2026-07-31. App Store Connect fields themselves are still not visible from the repository.
+
+公开地址待部署后用未登录窗口检查三语正文、链接跳转和邮箱，再填入 ASC。拟用地址为[隐私政策](https://www.seedayapp.com/#/privacy)、[服务协议](https://www.seedayapp.com/#/terms)及[支持](https://www.seedayapp.com/#/support)。[隐私清单与 14 类数据对照](SEEDAY_A_CODE_AUDIT.md)需结合最终归档和实际部署复核。
 
 ## 1) 应用信息（可直接对照填写）
 
@@ -42,7 +44,8 @@ Source: current codebase plus the Supabase control-panel screenshots captured on
 
 ### 2.2 非 AI 第三方服务（iOS 提审口径）
 
-- Supabase Free（身份认证 + 数据库 + Storage）
+- Supabase（身份认证、数据库和 Storage）
+- Vercel（托管网页和处理服务端请求）、Apple 和 Google（用户选择的第三方登录）
 - Apple App Store Server API（IAP 验证）
 - Open-Meteo（天气/空气质量上下文）
 
@@ -59,6 +62,7 @@ Source: current codebase plus the Supabase control-panel screenshots captured on
 - 账号数据：email、display name、avatar
 - 用户内容：messages、moods、todos、reports、annotations、stardust、plant records
 - 输入统计默认关闭。开启后传长度和分类等有限字段，关联账号。它与提供功能所需的 AI 正文请求、植物及其他事件分别核对。历史数据和保存期限需举证。
+- 另行核实按邮箱查询使用情况、后台运营统计、设置交互、待办拆解、植物和批注事件。关闭输入统计不关闭这些记录。反馈邮箱可选，举报 AI 内容附相关记录编号。
 - 设备与上下文：设备类型、系统版本、时区、可选天气上下文
 - 支付相关：订阅状态、交易校验所需字段
 

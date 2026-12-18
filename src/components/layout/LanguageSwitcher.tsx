@@ -10,11 +10,7 @@ import {
     APP_GREEN_GLASS_TEXT,
 } from '../../lib/modalTheme';
 
-const LANGUAGES = [
-    { code: 'en', label: 'English' },
-    { code: 'zh', label: '中文' },
-    { code: 'it', label: 'Italiano' },
-] as const;
+import { LANGUAGES, languageOptionClass, languagePanelClass } from './languageMenuTheme';
 
 interface Props {
     variant?: 'pill' | 'list';
@@ -79,16 +75,13 @@ export const LanguageSwitcher: React.FC<Props> = ({ variant = 'pill' }) => {
             </button>
 
             {isOpen && (
-                <div className="absolute right-0 z-50 mt-1 w-40 rounded-lg border border-white/75 bg-[#F7F9F8] py-1 shadow-[0_10px_24px_rgba(148,163,184,0.16)] animate-in fade-in slide-in-from-top-2">
+                <div className={`${languagePanelClass} w-40`}>
                     {LANGUAGES.map((lang) => (
                         <button
                             key={lang.code}
                             onClick={() => { void selectLanguage(lang.code); }}
-                            className={`app-body flex w-full items-center space-x-2 border px-3 py-2 text-left transition-colors ${lang.code === current
-                                    ? 'font-medium'
-                                    : 'text-[#355643] hover:bg-white/60'
-                                }`}
-                            style={lang.code === current ? selectedModeStyle : { borderColor: 'transparent' }}
+                            className={languageOptionClass(lang.code === current)}
+                            style={lang.code === current ? selectedModeStyle : undefined}
                         >
                             <span>{lang.label}</span>
                         </button>

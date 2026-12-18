@@ -1,6 +1,7 @@
 // DOC-DEPS: LLM.md -> src/features/profile/README.md
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { InfoSection } from './InfoSection';
 import { InfoSheetPanel } from './InfoSheetPanel';
 
 const SUPPORT_EMAIL = 'hello@seedayapp.com';
@@ -25,28 +26,21 @@ export const PrivacyPolicyPanel: React.FC<Props> = ({ onClose }) => {
 
   return (
     <InfoSheetPanel title={t('privacy_sheet_title')} onClose={onClose}>
+      <PrivacyPolicyContent />
+      <div style={{ height: 'calc(env(safe-area-inset-bottom, 0px) + 112px)' }} />
+    </InfoSheetPanel>
+  );
+};
+
+export function PrivacyPolicyContent() {
+  const { t } = useTranslation();
+  return (
+    <>
       <p className="app-caption mb-1 text-slate-400">{t('privacy_updated')}</p>
       <p className="app-body mb-6 leading-relaxed text-slate-500">{t('privacy_intro')}</p>
 
       <div className="space-y-5">
-        {SECTIONS.map(s => (
-          <div key={s.title}>
-            <h3 className="app-section-title mb-1.5 text-slate-700">{t(s.title)}</h3>
-            <div className="space-y-1">
-              {t(s.body)
-                .split('\n')
-                .map((line, i) =>
-                  line.trim() === '' ? (
-                    <div key={i} className="h-1" />
-                  ) : (
-                    <p key={i} className="app-body leading-relaxed text-slate-500">
-                      {line}
-                    </p>
-                  )
-                )}
-            </div>
-          </div>
-        ))}
+        {SECTIONS.map(section => <InfoSection key={section.title} {...section} />)}
 
         <div>
           <h3 className="app-section-title mb-1.5 text-slate-700">{t('privacy_s9_title')}</h3>
@@ -61,8 +55,6 @@ export const PrivacyPolicyPanel: React.FC<Props> = ({ onClose }) => {
           </p>
         </div>
       </div>
-
-      <div style={{ height: 'calc(env(safe-area-inset-bottom, 0px) + 112px)' }} />
-    </InfoSheetPanel>
+    </>
   );
-};
+}

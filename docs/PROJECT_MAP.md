@@ -45,6 +45,7 @@ src/
 ├── constants/
 ├── types/
 ├── App.tsx
+├── entry.ts        # 公开说明页与账号应用的入口分流
 └── main.tsx
 ```
 
@@ -93,6 +94,8 @@ src/
 4. 页面入口只能位于 `src/features/*`。
 5. UI 只调用 Store；Store 调用 services 或 API；services 保持纯 TypeScript。
 6. 会员升级页为 `src/features/profile/UpgradePage.tsx`，route 为 `/upgrade`。
+
+浏览器入口 `src/entry.ts` 仅允许 `#/privacy`、`#/terms`、`#/support` 独立加载 `src/features/profile/publicEntry.tsx`，无需账号。可选 `?lang=zh`、`?lang=en`、`?lang=it`。其他地址经 `main.tsx` 和 `App.tsx` 保持原有登录检查。
 
 ## 6. 模块入口
 

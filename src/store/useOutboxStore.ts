@@ -295,7 +295,7 @@ async function executeImageReuploadEntry(entry: ImageReuploadOutboxEntry, userId
   const path = `${userId}/${entry.payload.storagePath}`;
   const { error } = await supabase.storage
     .from('seeday-images')
-    .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
+    .upload(path, blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '0' });
   if (error) throw error;
   if (!isCurrent()) return;
   const latest = useChatStore.getState();

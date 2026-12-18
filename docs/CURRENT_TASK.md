@@ -1,5 +1,7 @@
 # CURRENT TASK (Session Resume Anchor)
 
+2026-12-18 · 在 c670508 上整合公开网页和隐私草稿。保留 main 图片引用、输入统计开关、业务事件和授权版本。待核实生产图片桶与权限、三语文案、服务商留存和未登录线上链接。见 [A 复核记录](SEEDAY_A_CODE_AUDIT.md)。
+
 2026-12-18 · 应用隐私清单已填 14 类，按[申报对照表](SEEDAY_A_CODE_AUDIT.md)复核最终归档、服务商留存和 ASC。保留 Capacitor 架构，核心框架两处方法替换仍需处理。
 
 2026-12-18 · 管理页面限定到 Web。iOS 构建复制 dist-ios 并检查后台入口和上报标记。锁定的 Capacitor 7.6.9 真机框架命中两处系统内部选择器，需原生替换及签名包复验。隐私清单和 ASC 仍待核对，见 [A01、A02、A07](SEEDAY_A_CODE_AUDIT.md)。

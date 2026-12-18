@@ -1,5 +1,7 @@
 <!-- DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> api/README.md -> docs/AI_USAGE_INVENTORY.md -->
 
+2026-12-18 · `storedImage.test.ts` 覆盖私有引用与旧公开地址按当前账号鉴权下载、跨账号与无会话拦截、拒绝访问和非图片响应。下载失败不回退到公开地址。实际桶权限仍需在部署环境验证。
+
 2026-12-18 · 管理看板读取仅在 Web 使用。iOS 保留输入统计授权检查和提交、反馈提交与业务事件上报。配置错误返回 service_unavailable，不向用户显示配置名。
 
 2026-12-16 · Plant generation sends an explicit `allowAi` flag. False limits generation to the non-AI path, including while local withdrawal is pending. True still requires server consent. AI responses are checked again against the login revision and consent before returning to callers. Ingestion uses session headers bound to the initiating account.

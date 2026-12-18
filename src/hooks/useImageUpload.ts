@@ -103,7 +103,7 @@ export function useImageUpload() {
           const path = `${session.user.id}/${storagePath}`;
           const { error } = await supabase.storage
             .from(BUCKET)
-            .upload(path, compressed, { upsert: true, contentType: 'image/jpeg' });
+            .upload(path, compressed, { upsert: true, contentType: 'image/jpeg', cacheControl: '0' });
           if (!error) {
             check();
             return imageReference(path);
