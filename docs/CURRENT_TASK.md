@@ -1,5 +1,7 @@
 # CURRENT TASK (Session Resume Anchor)
 
+2026-12-18 · 合并 A 的送审分支 `19d6e66` 与 main `6255e2d`。已统一账号切换、图片补传、AI 授权和订阅恢复流程。送审前仍需核对 Supabase 迁移与线上环境变量，在 Apple 两个环境投递 V2 测试通知，并用签名包实测购买恢复、原生选图、找回密码和切换账号。见[会员规格](MEMBERSHIP_SPEC.md)和[A 的复验记录](SEEDAY_A_CODE_AUDIT.md)。
+
 2026-12-17 · [326c8ea](https://github.com/yangyangzhangai/seeday/commit/326c8eae514933f9d5db0cfd4001335d120b55e3) 已推送，[GitHub Quality](https://github.com/yangyangzhangai/seeday/actions/runs/50076450680) 与两个 Vercel 项目均报成功。生产、沙盒路径空 POST 各返回 400，普通订阅接口无令牌返回 401。仅证实路由已上线。尚未核实云端变量、Supabase 迁移、Apple 签名投递、真实交易及 iOS 真机。
 
 2026-12-17 · B-10 已实现 V2 验签、去重及订阅状态事务。下一步按[会员规格第 5 节](MEMBERSHIP_SPEC.md)执行数据库迁移、服务器配置、两环境 Apple 投递与实单测试。暂缓送审。
@@ -8,12 +10,24 @@
 
 2026-12-17 · 全应用手动保存成功后显示两秒三语提示，沿用 app-body 和主题绿。自动保存静默，本机优先的记录仍可能等待云同步。
 
-本轮 120 个文件共 921 项测试通过，数据库模拟 49 项通过。先按[验收和部署顺序](SEEDAY_B_CODE_AUDIT.md)核实真实环境。反馈读取要先上线服务端及新看板，再限制客户端直读。禁止把本地演练当成生产证据。
+12 月 17 日版本的 120 个文件共 921 项测试通过，数据库模拟 49 项通过。先按[验收和部署顺序](SEEDAY_B_CODE_AUDIT.md)核实真实环境。反馈读取要先上线服务端及新看板，再限制客户端直读。禁止把本地演练当成生产证据。
 
-Last Updated: 2026-12-17
+Last Updated: 2026-12-18
 Owner: current working session
 
 Session Notes:
+
+- 2026-12-16 · A-22–A-36. Local review fixes and regression results are recorded in docs/SEEDAY_A_CODE_AUDIT.md. Original 45 isolated checks and 935 project tests passed. Local unsigned iOS Release contains no source maps. Deploy the updated plant handler with the candidate backend before device verification. Signed TestFlight, live access controls, disclosures, Sandbox and reviewer B checks remain open. No submission or deployment was made in this round.
+
+- 2026-12-16: Local device fixes A-17, A-18, A-19 and A-21 are in the working tree. Check the Supabase Reset Password template for `{{ .Token }}` before live testing. See the A audit report for device acceptance. No production changes or TestFlight upload.
+
+- 2026-12-16: Switched the local iOS API base to the www host for A-20 and copied the rebuilt web assets into the Xcode project. A new TestFlight build must verify AI responses and subscription restoration on device. Build 61 still uses the root host. See docs/SEEDAY_A_CODE_AUDIT.md.
+
+- 2026-12-11: Applied local fixes for B-06 and B-07. Annotation ownership comes from the authenticated server session. Account deletion retains the originating account and storage scope and the API rejects a mismatched account assertion before deletion. The historical Gemini credential revocation (B-08), candidate deployment and disposable-account device checks remain pending. See docs/SEEDAY_B_CODE_AUDIT.md.
+
+- 2026-12-10: Applied local fixes for A-13 through A-16 from the independent code re-review. AI requests recheck the originating account, storage-scope revision and consent before sending. IAP restore checks the next candidate after an explicit ownership conflict. Purchase and restore report success only after verified Plus delivery. Reading a Keychain session retries removal of legacy iOS copies. Device and StoreKit Sandbox checks remain pending. See docs/SEEDAY_A_CODE_AUDIT.md.
+
+- 2026-12-04: Applied A-side review fixes locally. Outbox work is bound to the storage-scope revision. iOS OAuth exchanges authorization codes with PKCE and session storage migrates to device-only Keychain. The iOS paywall uses StoreKit prices, provides explicit restore, and acknowledges transactions only after verified entitlement delivery. Input telemetry no longer sends or stores raw input on current paths. Capacitor iOS is pinned to 7.6.9 and UIKit public notifications replace the keyboard dependency. Final signed TestFlight, Sandbox, production deployment and disclosure verification remain pending. See docs/SEEDAY_A_CODE_AUDIT.md.
 
 - 2026-10-29: Fixed reported Vercel Node ESM compile errors: shared annotation parser no longer reads Vite-only `import.meta.env` on failure; server-reachable type imports use `.js`; diary signoff reads the last array element without ES2022 `at`. Excluded API test files from deployment via `.vercelignore` and corrected subscription test import. Added `tsconfig.server.json` and `lint:server` to `lint:all` because root `tsc --noEmit` does not check referenced projects or server entrypoints. Native Node parser regression covers malformed/invalid output. Validation: server typecheck, lint/docs/state checks, full secret scan and production build pass; all 861 existing tests pass and the new native Node regression passes after correcting its punctuation expectation. Explicit app/node typechecks report 29/2 pre-existing errors, identical to HEAD with no new diagnostics; user authorized committing and pushing this fix on 2026-10-29; deployment outcome remains unverified. These build errors do not establish the cause of the earlier classifier 401.
 

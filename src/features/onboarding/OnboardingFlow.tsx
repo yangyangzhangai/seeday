@@ -10,6 +10,7 @@ import { Mail, ChevronRight, Lock, Loader2, User } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { callActivateTrialAPI } from '../../api/client';
 import { useAuthStore } from '../../store/useAuthStore';
+import { PasswordRecovery } from '../auth/PasswordRecovery';
 import { useResendCodeCooldown } from '../auth/useResendCodeCooldown';
 import {
   getAuthErrorMessage,
@@ -78,6 +79,7 @@ const StepAuth: React.FC<{ onNext: () => void }> = ({ onNext }) => {
   const authMascotSrc = '/assets/auth-login-mascot.png';
   const { t } = useTranslation();
   const { signIn, signUp, verifySignUpCode, resendSignUpCode, signInWithApple, signInWithGoogle } = useAuthStore();
+  const [recovering, setRecovering] = React.useState(false);
   const [identifier, setIdentifier] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [nickname, setNickname] = React.useState('');
@@ -184,6 +186,12 @@ const StepAuth: React.FC<{ onNext: () => void }> = ({ onNext }) => {
       ? Boolean(verificationCode.trim().length === 6 && !loading)
       : Boolean(identifier.trim() && password.length >= 6 && !loading);
 
+  if (recovering) {
+    return <PasswordRecovery initialEmail={identifier} onBack={(email) => {
+      setIdentifier(email);
+      setRecovering(false);
+    }} />;
+  }
   if (showTerms) {
     return <TermsPanel onClose={() => setShowTerms(false)} />;
   }
@@ -288,6 +296,20 @@ const StepAuth: React.FC<{ onNext: () => void }> = ({ onNext }) => {
           </div>
         )}
 
+        {isLogin && (
+          <div className="flex justify-end px-1">
+            <button type="button" disabled={loading || appleLoading || googleLoading}
+              className="app-description min-h-[44px] font-semibold text-[#4a5d4c] underline underline-offset-4"
+              onClick={() => {
+                setPassword('');
+                setMessage(null);
+                setError(null);
+                setRecovering(true);
+              }}>
+              {t('auth_forgot_password')}
+            </button>
+          </div>
+        )}
         {pendingSignUpEmail ? (
           <div className="flex justify-end px-1">
             <button

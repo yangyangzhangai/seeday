@@ -24,7 +24,7 @@ type Transaction = SubscriptionPayload & Owner;
 interface StoreBridge {
   listProducts(options: Record<PaymentPlanType, string>): Promise<{ prices: Record<string, string> }>;
   purchaseProduct(options: Owner & { productId: string; plan: PaymentPlanType }): Promise<Transaction>;
-  restorePurchases(options: Owner & { sync: boolean }): Promise<{ transactions: Transaction[] }>;
+  restorePurchases(options: Owner & { sync: boolean }): Promise<{ transactions: Transaction[] } | Transaction>;
   finishTransaction(options: Owner & { transactionId: string }): Promise<void>;
   addListener(event: 'iapTransactionUpdated', listener: (tx: Transaction) => void): Promise<PluginListenerHandle>;
 }
@@ -54,9 +54,11 @@ async function verify(tx: Transaction, action: 'activate' | 'restore'): Promise<
     action, source: 'iap', planType, transactionId, originalTransactionId, productId,
   }, appAccountToken);
   if (!response.success) throw new Error('subscription_failed');
+  if (response.plan !== 'plus') {
+    return { success: false, plan: response.plan, code: action === 'activate' ? 'activate_failed' : 'restore_failed' };
+  }
   await bridge.finishTransaction({ transactionId, appAccountToken });
-  return { success: response.plan === 'plus', plan: response.plan, expiresAt: response.expiresAt,
-    code: response.plan === 'plus' ? 'ok' : 'restore_failed' };
+  return { success: true, plan: response.plan, expiresAt: response.expiresAt, code: 'ok' };
 }
 
 function deliver(tx: Transaction, action: 'activate' | 'restore') {
@@ -70,6 +72,7 @@ function deliver(tx: Transaction, action: 'activate' | 'restore') {
 
 function paymentError(error: unknown, fallback: string): PaymentActionResult {
   const code = error instanceof Error ? error.message : '';
+  if (code === 'User cancelled purchase') return { success: false, code: 'user_cancelled' };
   const known = ['purchase_cancelled', 'purchase_pending', 'iap_account_mismatch', 'products_unavailable'];
   return { success: false, code: known.includes(code) ? code : fallback };
 }
@@ -86,12 +89,20 @@ export async function purchase(plan: PaymentPlanType): Promise<PaymentActionResu
 }
 
 async function recover(appAccountToken: string, sync: boolean): Promise<PaymentActionResult> {
-  const { transactions } = await bridge.restorePurchases({ appAccountToken, sync });
+  const restored = await bridge.restorePurchases({ appAccountToken, sync });
+  const transactions = 'transactions' in restored ? restored.transactions : [restored];
   let result: PaymentActionResult = { success: false, code: 'restore_failed' };
   for (const tx of transactions) {
-    if (tx.appAccountToken !== appAccountToken || !planFor(tx.productId)) continue;
-    try { result = await deliver(tx, 'restore'); }
-    catch (error) { result = paymentError(error, 'restore_failed'); }
+    if (!planFor(tx.productId) || (tx.appAccountToken && tx.appAccountToken !== appAccountToken)) continue;
+    // The server verifies the signed token or an existing owner binding for historical restorations.
+    try {
+      const delivered = await deliver({ ...tx, appAccountToken }, 'restore');
+      if (!result.success || delivered.success) result = delivered;
+    } catch (error) {
+      const failure = error as { status?: number; code?: string } | null;
+      if (failure?.status === 409 && failure.code === 'iap_account_mismatch') continue;
+      return result.success ? result : paymentError(error, 'restore_failed');
+    }
   }
   return result;
 }

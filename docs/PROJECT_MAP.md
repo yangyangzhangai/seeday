@@ -81,7 +81,9 @@ src/
 - `src/server/magic-pen-quality.ts`：魔法笔中英文原文覆盖率、时间锚点与复杂句拆分质量门槛。
 - `src/server/todo-decompose-service.ts`：待办拆解共享服务。
 - `src/server/plant-*.ts`：植物接口和日记共享逻辑。
-- `src/lib/aiConsent.ts`：前后端共用的 consent 版本、状态判断与前端唤起事件常量。
+- `src/lib/aiConsent.ts`：前后端共用的 consent 版本、授权状态及当前账号首次询问条件。
+- `src/features/auth/PasswordRecovery.tsx`：登录表单内的邮箱验证码找回流程，由 `src/store/passwordRecoveryActions.ts` 调用独立的临时认证客户端。
+- `ios/App/App/SeedayImagePicker.swift`：聊天和头像共用的 iOS 系统选图、文件选择和相机权限处理。
 
 ## 5. 架构边界
 

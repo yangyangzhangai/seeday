@@ -4,6 +4,7 @@ import type { UserAccountState } from '../types/userAccountState';
 import type { AiConsentStatus } from '../types/userAccountState';
 import type { UserProfileV2 } from '../types/userProfile';
 import type { SupportedUiLanguage } from './authLanguageHelpers';
+import type { AccountScopeSnapshot } from './storageScope';
 
 export type AnnotationDropRate = 'low' | 'medium' | 'high';
 export type UiLanguage = SupportedUiLanguage;
@@ -39,6 +40,7 @@ export interface AuthState {
   longTermProfileEnabled: boolean;
   userProfileV2: UserProfileV2 | null;
   accountState: UserAccountState | null;
+  consentLoadedFor: string | null;
   membershipPlan: MembershipPlan;
   membershipSource: MembershipSource;
   isPlus: boolean;
@@ -50,7 +52,7 @@ export interface AuthState {
   signUp: (email: string, pass: string, nickname?: string, avatarDataUrl?: string) => Promise<{ data?: any; error: any }>;
   verifySignUpCode: (email: string, code: string) => Promise<{ error: any }>;
   resendSignUpCode: (email: string) => Promise<{ error: any }>;
-  deleteAccount: () => Promise<{ error: any }>;
+  deleteAccount: (origin: AccountScopeSnapshot) => Promise<{ error: unknown }>;
   signOut: () => Promise<void>;
   updateAvatar: (avatarDataUrl: string) => Promise<{ error: any }>;
   updateDisplayName: (displayName: string) => Promise<{ error: any }>;

@@ -2,6 +2,8 @@
 const SORT_ORDER_SAFE_MIN = -9_000_000_000_000_000;
 const SORT_ORDER_SAFE_MAX = 9_000_000_000_000_000;
 // Legacy v0 todo cache key. Keep migration read path for old installs, then remove this key once migrated.
+import { isMultiAccountIsolationV2Enabled } from './storageScope';
+
 const LEGACY_TODO_STORAGE_KEY = 'todo-storage';
 
 type TodoFreshnessLike = {
@@ -93,6 +95,8 @@ export function migrateOldTodoStorage(
   { normalizeTodoCategory, resolveLangForText }: LegacyTodoMigrationInput,
 ): MigratedTodoShape[] {
   try {
+    // No verifiable owner for this legacy key. Preserve it outside user scopes.
+    if (isMultiAccountIsolationV2Enabled()) return [];
     const raw = localStorage.getItem(LEGACY_TODO_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);

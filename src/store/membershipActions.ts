@@ -5,9 +5,9 @@ import { syncAnnotationStateWithPreferences } from './authStoreRuntimeHelpers';
 import { useAuthStore } from './useAuthStore';
 import { resolveMembershipState } from '../lib/membership';
 import { captureAccountSession } from './accountSession';
-import { watchPurchases, purchase, restorePurchase } from '@payment';
+import { watchPurchases, purchase, restorePurchase } from './paymentActions';
 export { listPlans, canRestorePurchase, clearPendingCheckoutSession,
-  getPendingCheckoutSessionId, finalizePendingCheckout } from '@payment';
+  getPendingCheckoutSessionId, finalizePendingCheckout } from './paymentActions';
 
 export async function submitMembershipAction(plan: 'monthly' | 'yearly' | 'restore') {
   const current = captureAccountSession(useAuthStore.getState().user?.id);

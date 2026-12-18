@@ -133,7 +133,7 @@ export async function fetchCloudUserAccountState(userId: string): Promise<UserAc
         elapsedMs: Date.now() - startedAt,
       }),
     });
-    return null;
+    throw error;
   }
 }
 
@@ -173,23 +173,38 @@ async function writeState(userId: string, patch: Partial<UserAccountState>, expl
   }
 }
 
-export async function ensureCloudUserAccountState(userId: string, fallbackState: UserAccountState): Promise<UserAccountState> {
+export async function ensureCloudUserAccountState(userId: string, fallback: UserAccountState): Promise<UserAccountState> {
   const existing = await fetchCloudUserAccountState(userId);
   if (existing) return existing;
-  await upsertCloudUserAccountState(userId, fallbackState);
-  return fallbackState;
+  // A concurrent first login may already have saved a decision. Never replace it.
+  const row = buildAccountStateRow(userId, withoutConsent(fallback));
+  const { error } = await supabase.from('user_account_state').upsert(row, {
+    onConflict: 'user_id', ignoreDuplicates: true,
+  });
+  if (error) throw error;
+  const created = await fetchCloudUserAccountState(userId);
+  if (!created) throw new Error('account_state_unavailable');
+  return created;
 }
 
-export async function flushPendingAccountStateWriteToCloud(userId: string): Promise<UserAccountState | null> {
+export function withoutConsent(state: UserAccountState): Partial<UserAccountState> {
+  const { aiConsentStatus, aiConsentVersion, aiConsentUpdatedAt, aiConsentGrantedAt, aiConsentWithdrawnAt, ...rest } = state;
+  return rest;
+}
+
+export function consentFields(state: UserAccountState): Partial<UserAccountState> {
+  const { aiConsentStatus, aiConsentVersion, aiConsentUpdatedAt, aiConsentGrantedAt, aiConsentWithdrawnAt } = state;
+  return { aiConsentStatus, aiConsentVersion, aiConsentUpdatedAt, aiConsentGrantedAt, aiConsentWithdrawnAt };
+}
+
+export async function flushPendingAccountStateWriteToCloud(userId: string): Promise<void> {
   const pendingState = getPendingAccountStateWrite(userId);
-  if (!pendingState) return null;
+  if (!pendingState) return;
   const stateToSave: UserAccountState = {
     ...pendingState,
     updatedAt: new Date().toISOString(),
   };
   const denied = ['withdrawn', 'declined'].includes(stateToSave.aiConsentStatus);
   await upsertCloudUserAccountState(userId, stateToSave, denied);
-  if (getPendingAccountStateWrite(userId)?.updatedAt !== pendingState.updatedAt) return null;
-  clearPendingAccountStateWrite(userId);
-  return denied ? stateToSave : fetchCloudUserAccountState(userId);
+  clearPendingAccountStateWrite(userId, pendingState);
 }

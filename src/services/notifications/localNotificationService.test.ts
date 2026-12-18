@@ -25,11 +25,13 @@ vi.mock('@capacitor/local-notifications', () => ({
     cancel: cancelMock,
     getDeliveredNotifications: getDeliveredMock,
     getPending: getPendingMock,
+    removeAllDeliveredNotifications: removeDeliveredMock,
     removeDeliveredNotifications: removeDeliveredMock,
   },
 }));
 
 import {
+  cancelAllNotifications,
   cancelReminderOccurrence,
   setupNotificationActionListener,
   setupNotificationReceivedListener,
@@ -67,6 +69,32 @@ describe('localNotificationService listener setup', () => {
     expect(latestConfirm).toHaveBeenCalledWith('work_start', undefined);
     expect(firstReceived).not.toHaveBeenCalled();
     expect(latestReceived).toHaveBeenCalledWith('work_start', undefined);
+  });
+
+  it('drops actions from an invalidated login and clears pending idle and delivered alerts', async () => {
+    const store = new Map<string, string>([
+      ['seeday:active-storage-scope:v2', JSON.stringify({ type: 'user', userId: 'A' })],
+      ['seeday:v2:user:A:local:notification_session', 'first'],
+    ]);
+    const storage = { getItem: (k: string) => store.get(k), removeItem: (k: string) => store.delete(k) };
+    vi.stubGlobal('window', { localStorage: storage });
+    vi.stubGlobal('localStorage', storage);
+    try {
+      const onConfirm = vi.fn();
+      await setupNotificationActionListener({ onConfirm });
+      const dispatch = () => listenerCallbacks.get('localNotificationActionPerformed')?.({
+        actionId: 'confirm', notification: { extra: { notificationSession: 'first', reminderType: 'work_start' } },
+      });
+      dispatch();
+      getPendingMock.mockResolvedValue({ notifications: [{ id: 999001 }, { id: 2 }] });
+      await cancelAllNotifications(true, 'A');
+      dispatch();
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(cancelMock).toHaveBeenCalledWith({ notifications: [{ id: 999001 }, { id: 2 }] });
+      expect(removeDeliveredMock).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('cancels pending and delivered notifications for one occurrence only', async () => {

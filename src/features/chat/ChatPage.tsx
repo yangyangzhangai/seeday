@@ -41,7 +41,6 @@ import { toLocalDateStr } from '../../lib/dateUtils';
 import { format } from 'date-fns';
 import {
   getScopedClientStorageKey,
-  isMultiAccountIsolationV2Enabled,
   resolveStorageScopeForUser,
 } from '../../store/storageScope';
 
@@ -92,6 +91,7 @@ export const ChatPage = () => {
   const aiMode = useAuthStore(state => state.preferences.aiMode);
   const isPlus = useAuthStore(state => state.isPlus);
   const userId = useAuthStore(state => state.user?.id);
+  const [loadedDraftKey, setLoadedDraftKey] = useState<string>();
   const draftStorageKey = useMemo(
     () => getScopedClientStorageKey('chat_input_draft', resolveStorageScopeForUser(userId ?? null)),
     [userId],
@@ -156,25 +156,21 @@ export const ChatPage = () => {
   useEffect(() => {
     try {
       const scopedDraft = localStorage.getItem(draftStorageKey);
-      const legacyDraft = isMultiAccountIsolationV2Enabled() ? localStorage.getItem('chat_input_draft') : null;
-      const resolvedDraft = scopedDraft ?? legacyDraft ?? '';
-      if (!scopedDraft && legacyDraft) {
-        localStorage.setItem(draftStorageKey, legacyDraft);
-        localStorage.removeItem('chat_input_draft');
-      }
-      setInput(resolvedDraft);
+      setInput(scopedDraft ?? '');
+      setLoadedDraftKey(draftStorageKey);
     } catch {
       setInput('');
     }
   }, [draftStorageKey]);
 
   useEffect(() => {
+    if (loadedDraftKey !== draftStorageKey) return;
     if (input) {
       localStorage.setItem(draftStorageKey, input);
     } else {
       localStorage.removeItem(draftStorageKey);
     }
-  }, [input, draftStorageKey]);
+  }, [input, draftStorageKey, loadedDraftKey]);
 
   const { t, i18n } = useTranslation();
   const customLabelDefault = t('chat_custom_label_default');

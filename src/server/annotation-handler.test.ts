@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { reportTelemetry } = vi.hoisted(() => ({ reportTelemetry: vi.fn() }));
 const chatCompletionsCreateMock = vi.hoisted(() => vi.fn());
 function reply(content: string) { return { choices: [{ message: { content } }] }; }
 vi.mock('./annotation-provider-runtime.js', async importOriginal => ({
@@ -9,6 +10,8 @@ vi.mock('./annotation-provider-runtime.js', async importOriginal => ({
 vi.mock('./ai-consent', () => ({
   requireSupabaseAiConsent: vi.fn().mockResolvedValue({ user: { id: 'test-user' } }),
 }));
+
+vi.mock('./narrative-density-telemetry', () => ({ reportNarrativeTelemetry: reportTelemetry }));
 
 function createResponseMock() {
   return {
@@ -34,12 +37,29 @@ describe('annotation-handler', () => {
   beforeEach(() => {
     vi.resetModules();
     chatCompletionsCreateMock.mockReset();
+    reportTelemetry.mockReset();
     chatCompletionsCreateMock.mockResolvedValue(reply('You actually did the thing today, and it counts'));
     process.env.DEEPSEEK_API_KEY = 'test-deepseek-key';
     process.env.ANNOTATION_CHARACTER_STATE_ENABLED = 'true';
   });
 
   afterEach(() => vi.unstubAllEnvs());
+
+  it('attributes annotation state telemetry to the authenticated account without a client account field', async () => {
+    const { default: handler } = await import('./annotation-handler');
+    const res = createResponseMock();
+    await handler({
+      method: 'POST',
+      body: { eventType: 'activity_recorded', eventData: { content: 'Test activity' }, lang: 'en' },
+    } as Parameters<typeof handler>[0], res as unknown as Parameters<typeof handler>[1]);
+
+    expect(res.statusCode).toBe(200);
+    expect(reportTelemetry).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'test-user',
+      eventName: 'density_scored',
+    }));
+    expect(reportTelemetry.mock.calls.every(([event]) => event.userId === 'test-user')).toBe(true);
+  });
 
   it.each(['zh', 'en', 'it'])('routes %s annotations to non-thinking Flash by default', async (lang) => {
     vi.stubEnv('DEEPSEEK_FLASH_MODEL', '');

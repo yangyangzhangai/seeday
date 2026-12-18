@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useImagePicker } from '../../../hooks/useImagePicker';
 import { useStoredImage } from '../../../hooks/useStoredImage';
 import { createPortal } from 'react-dom';
 import { User, Crown, X, MoreHorizontal } from 'lucide-react';
@@ -93,7 +94,11 @@ export const UserInfoCard: React.FC<Props> = ({ isPlus }) => {
   const { user, updateAvatar, updateDisplayName } = useAuthStore();
   const messages = useChatStore((s) => s.messages);
   const bottles = useGrowthStore((s) => s.bottles);
-  const fileRef = useRef<HTMLInputElement | null>(null);
+  const { input: fileRef, open: openAvatarPicker } = useImagePicker(([file]) => {
+    setCropFile(file);
+    setShowAvatarMenu(false);
+    setShowAvatarModal(false);
+  });
 
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [showAvatarMenu, setShowAvatarMenu] = useState(false);
@@ -388,7 +393,7 @@ export const UserInfoCard: React.FC<Props> = ({ isPlus }) => {
               <div className={cn(APP_MODAL_CARD_CLASS, 'absolute bottom-12 right-3 z-10 overflow-hidden rounded-xl')}>
                 <button
                   className="app-body block w-full px-4 py-2 text-left text-slate-700 hover:bg-white/70"
-                  onClick={() => fileRef.current?.click()}
+                  onClick={() => void openAvatarPicker()}
                 >
                   {t('auth_change_avatar')}
                 </button>

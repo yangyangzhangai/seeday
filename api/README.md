@@ -1,5 +1,11 @@
 <!-- DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/AI_USAGE_INVENTORY.md -> src/api/README.md -->
 
+2026-12-18 · `POST /plant-generate` requires explicit `allowAi: true`, eligible membership and valid database consent to use AI. A missing or false flag limits generation to the static path. Input metrics require explicit opt-in.
+
+2026-12-11: Annotation derives the owner of caches, state and telemetry from the authenticated, consented account. Delete account accepts an optional `expectedUserId` assertion from current clients and returns `409 delete_account_context_changed` before deletion when it differs from the authenticated user. The authenticated identity remains the source of the deletion target. Older clients that omit the assertion retain the existing contract.
+
+2026-12-04: IAP transactions with an Apple account token can claim the ownership ledger only for the matching account. A historical transaction with no Apple token requires an already verified ledger row for the same environment, original transaction ID, and account. Install the ownership migration before deploying. Input telemetry accepts current metadata-only requests and stops persisting text sent by older clients.
+
 2026-12-03: IAP activation and restore require the Apple transaction appAccountToken to match the authenticated user and the atomic ownership claim to succeed. Apply scripts/iap_subscription_owners.sql before deploying. Conflict returns 409; ledger unavailable returns 503.
 
 # API Serverless Guide

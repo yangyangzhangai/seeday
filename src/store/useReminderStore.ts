@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROACTIVE_REMINDER_SPEC.md -> src/services/reminder/reminderTypes.ts
+import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ReminderType } from '../services/reminder/reminderTypes';
@@ -173,6 +174,7 @@ export const useReminderStore = create<ReminderState>()(
       },
 
       recordResponse: async (type, options) => {
+        const current = captureStorageGuard();
         const occurrence = resolveReminderOccurrence(type, options.occurrence);
         const response = {
           ...occurrence,
@@ -187,6 +189,7 @@ export const useReminderStore = create<ReminderState>()(
           await upsertReminderResponse(options.userId, response);
         } catch {
           const { useOutboxStore } = await import('./useOutboxStore');
+          if (!current(options.userId)) return;
           useOutboxStore.getState().enqueue({
             kind: 'reminder.response',
             payload: { response },
@@ -220,7 +223,9 @@ export const useReminderStore = create<ReminderState>()(
       },
 
       syncCloudResponses: async (userId) => {
+        const current = captureStorageGuard();
         const responses = await fetchReminderResponses(userId, getTodayDateStr());
+        if (!current(userId)) return;
         responses.forEach((response) => get().mergeCloudResponse(response));
         await Promise.all(
           responses.map((response) => cancelReminderOccurrence(response.occurrenceKey)),

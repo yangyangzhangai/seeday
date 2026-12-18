@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
+import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { type MoodKey, normalizeMoodKey } from '../lib/moodOptions';
@@ -204,8 +205,10 @@ async function persistMoodRow(
     source?: string;
   }
 ): Promise<void> {
+  const stillCurrent = captureStorageGuard();
   const success = await withDbRetry('MoodStore', async () => {
     const session = await getSupabaseSession();
+    if (!stillCurrent(session?.user.id)) return;
     if (!session) return;
     const { error } = await supabase.from('moods').upsert(
       { user_id: session.user.id, message_id: messageId, ...patch },
@@ -214,7 +217,7 @@ async function persistMoodRow(
     if (error) throw new Error(error.message);
   });
 
-  if (!success) {
+  if (stillCurrent() && !success) {
     useOutboxStore.getState().enqueue({
       kind: 'mood.upsert',
       payload: { messageId, patch },
@@ -355,13 +358,16 @@ export const useMoodStore = create<MoodState>()(
       }),
 
       fetchMoods: async () => {
+        const stillCurrent = captureStorageGuard();
         try {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const { data, error } = await supabase
             .from('moods')
             .select('message_id, mood_label, custom_label, is_custom, note, source')
             .eq('user_id', session.user.id);
+          if (!stillCurrent()) return;
           if (error || !data) return;
 
           set((state) => {

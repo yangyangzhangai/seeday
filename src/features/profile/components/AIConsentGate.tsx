@@ -3,9 +3,8 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrainCircuit, CheckCircle2, ShieldCheck } from 'lucide-react';
 import {
-  AI_CONSENT_REQUIRED_EVENT,
   AI_CONSENT_VERSION,
-  hasCurrentAiConsent,
+  shouldPromptAiConsent,
 } from '../../../lib/aiConsent';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { cn } from '../../../lib/utils';
@@ -29,27 +28,26 @@ export const AIConsentGate: React.FC = () => {
   const accountState = useAuthStore((state) => state.accountState);
   const updateAiConsent = useAuthStore((state) => state.updateAiConsent);
   const updatePreferences = useAuthStore((state) => state.updatePreferences);
-  const [forcedOpen, setForcedOpen] = React.useState(false);
+  const loadedFor = useAuthStore(state => state.consentLoadedFor);
   const [checked, setChecked] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState(false);
   const [showPrivacy, setShowPrivacy] = React.useState(false);
 
+  const shouldOpen = shouldPromptAiConsent(user?.id, loadedFor, accountState);
   React.useEffect(() => {
-    const open = () => setForcedOpen(true);
-    window.addEventListener(AI_CONSENT_REQUIRED_EVENT, open);
-    return () => window.removeEventListener(AI_CONSENT_REQUIRED_EVENT, open);
-  }, []);
-
-  const status = accountState?.aiConsentStatus ?? 'unknown';
-  const outdatedGrant = status === 'granted' && !hasCurrentAiConsent(accountState);
-  const shouldOpen = Boolean(user?.id) && (status === 'unknown' || outdatedGrant || forcedOpen);
+    setChecked(false);
+    setError(false);
+    setShowPrivacy(false);
+    setSaving(false);
+  }, [user?.id, shouldOpen]);
 
   const saveDecision = async (decision: 'granted' | 'declined') => {
     if (decision === 'granted' && !checked) return;
     setSaving(true);
     setError(false);
     const result = await updateAiConsent(decision);
+    if (useAuthStore.getState().user?.id !== user?.id) return;
     if (result.error) {
       setError(true);
       setSaving(false);
@@ -58,7 +56,6 @@ export const AIConsentGate: React.FC = () => {
     if (decision === 'declined') {
       await updatePreferences({ aiModeEnabled: false });
     }
-    setForcedOpen(false);
     setChecked(false);
     setSaving(false);
   };

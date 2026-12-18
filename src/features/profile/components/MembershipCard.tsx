@@ -140,7 +140,7 @@ export const MembershipCard: React.FC<Props> = ({ isPlus }) => {
                 boxShadow: '0 0 7px rgba(168,85,247,0.55)',
               }}
             />
-            <span className="app-badge font-semibold" style={{ color: MEMBERSHIP_TEXT }}>ACTIVE</span>
+            <span className="app-badge font-semibold" style={{ color: MEMBERSHIP_TEXT }}>{t('membership_active_label')}</span>
             <div
               className="h-px flex-1"
               style={{

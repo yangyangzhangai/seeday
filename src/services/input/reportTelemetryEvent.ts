@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/features/report/README.md
+import { captureStorageGuard } from '../../store/storageScope';
 import { supabase } from '../../api/supabase';
 
 export type DiaryStickerTelemetryEventName =
@@ -36,12 +37,13 @@ export async function reportTelemetryEvent(
     return;
   }
 
+  const stillCurrent = captureStorageGuard();
   try {
     const {
       data: { session },
     } = await supabase.auth.getSession();
 
-    if (!session?.user?.id) {
+    if (!session?.user?.id || !stillCurrent(session.user.id)) {
       return;
     }
 

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { callDeleteAccountAPI, callPlantGenerateAPI, callLiveInputTelemetryIngestAPI } from './client';
 import { AI_CONSENT_VERSION } from '../lib/aiConsent';
+import { captureAccountScope } from '../store/storageScope';
 import { invalidateAccountSession } from '../store/accountSession';
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), state: vi.fn(), send: vi.fn(), metrics: vi.fn() }));
@@ -35,8 +36,8 @@ describe('account and consent checks', () => {
     expect(mocks.send.mock.calls.map(([, options]) => JSON.parse(options.body).allowAi)).toEqual([false, true]);
   });
   it('aborts deletion if the signed in account changed', async () => {
-    await expect(callDeleteAccountAPI({}, 'other')).rejects.toBeDefined();
-    const request = callDeleteAccountAPI({}, user.id);
+    await expect(callDeleteAccountAPI(captureAccountScope('other'))).rejects.toBeDefined();
+    const request = callDeleteAccountAPI(captureAccountScope(user.id));
     invalidateAccountSession();
     await expect(request).rejects.toBeDefined();
     expect(mocks.send).not.toHaveBeenCalled();

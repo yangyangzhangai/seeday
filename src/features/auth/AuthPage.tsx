@@ -7,6 +7,7 @@ import { motion } from 'framer-motion';
 import { useAuthStore } from '../../store/useAuthStore';
 import { PrivacyPolicyPanel } from '../profile/components/PrivacyPolicyPanel';
 import { TermsPanel } from '../profile/components/TermsPanel';
+import { PasswordRecovery } from './PasswordRecovery';
 import { useResendCodeCooldown } from './useResendCodeCooldown';
 import {
   getAuthErrorMessage,
@@ -21,6 +22,7 @@ export const AuthPage: React.FC = () => {
   const user = useAuthStore((state) => state.user);
   const authLoading = useAuthStore((state) => state.loading);
   const { signIn, signUp, verifySignUpCode, resendSignUpCode, signInWithApple, signInWithGoogle } = useAuthStore();
+  const [recovering, setRecovering] = React.useState(false);
   const [identifier, setIdentifier] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [nickname, setNickname] = React.useState('');
@@ -136,6 +138,12 @@ export const AuthPage: React.FC = () => {
     return <Navigate to="/chat" replace />;
   }
 
+  if (recovering) {
+    return <PasswordRecovery initialEmail={identifier} onBack={(email) => {
+      setIdentifier(email);
+      setRecovering(false);
+    }} />;
+  }
   if (showTerms) {
     return <TermsPanel onClose={() => setShowTerms(false)} />;
   }
@@ -144,7 +152,7 @@ export const AuthPage: React.FC = () => {
   }
 
   return (
-    <div className="fixed inset-0 flex flex-col bg-[#f4f7f4] px-8 pt-safe pb-safe">
+    <div className="app-scroll-container fixed inset-0 flex flex-col overflow-y-auto bg-[#f4f7f4] px-8 pt-safe pb-safe">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col pt-16 pb-12">
         <div className="relative mb-8 pt-20">
           <motion.img
@@ -247,6 +255,20 @@ export const AuthPage: React.FC = () => {
             </div>
           )}
 
+          {isLogin && (
+            <div className="flex justify-end px-1">
+              <button type="button" disabled={loading || appleLoading || googleLoading}
+                className="app-description min-h-[44px] font-semibold text-[#4a5d4c] underline underline-offset-4"
+                onClick={() => {
+                  setPassword('');
+                  setMessage(null);
+                  setError(null);
+                  setRecovering(true);
+                }}>
+                {t('auth_forgot_password')}
+              </button>
+            </div>
+          )}
           {pendingSignUpEmail ? (
             <div className="flex justify-end px-1">
               <button

@@ -1,3 +1,4 @@
+import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { v4 as uuidv4 } from 'uuid';
@@ -87,8 +88,10 @@ export const useFocusStore = create<FocusState>()(
         }));
 
         // Persist completed session to Supabase
+        const stillCurrent = captureStorageGuard();
         void withDbRetry('FocusStore', async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const { error } = await supabase.from('focus_sessions').insert([{
             id: completed.id,
@@ -101,6 +104,7 @@ export const useFocusStore = create<FocusState>()(
           }]);
           if (error) throw new Error(error.message);
         }).then((success) => {
+          if (!stillCurrent()) return;
           if (!success) {
             useOutboxStore.getState().enqueue({
               kind: 'focus.insert',
@@ -156,8 +160,10 @@ export const useFocusStore = create<FocusState>()(
       },
 
       fetchSessions: async () => {
+        const stillCurrent = captureStorageGuard();
         try {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const { data, error } = await supabase
             .from('focus_sessions')
@@ -166,6 +172,7 @@ export const useFocusStore = create<FocusState>()(
             .not('ended_at', 'is', null)
             .order('started_at', { ascending: false })
             .limit(200);
+          if (!stillCurrent()) return;
           if (error || !data) return;
 
           const cloudSessions: FocusSession[] = (data as Record<string, unknown>[]).map(row => ({
@@ -212,8 +219,10 @@ export const useFocusStore = create<FocusState>()(
           sessions: [...state.sessions, recovered],
         }));
 
+        const stillCurrent = captureStorageGuard();
         void withDbRetry('FocusStore', async () => {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) return;
           const { error } = await supabase.from('focus_sessions').insert([{
             id: recovered.id,
@@ -226,6 +235,7 @@ export const useFocusStore = create<FocusState>()(
           }]);
           if (error) throw new Error(error.message);
         }).then((success) => {
+          if (!stillCurrent()) return;
           if (!success) {
             useOutboxStore.getState().enqueue({
               kind: 'focus.insert',

@@ -3,8 +3,6 @@ import type { UserAccountState } from '../types/userAccountState.js';
 
 export const AI_CONSENT_VERSION = '2026-12-16.v2';
 
-export const AI_CONSENT_REQUIRED_EVENT = 'seeday:ai-consent-required';
-
 export function hasCurrentAiConsent(
   state: Pick<UserAccountState, 'aiConsentStatus' | 'aiConsentVersion'> | null | undefined,
 ): boolean {
@@ -12,7 +10,12 @@ export function hasCurrentAiConsent(
     && state.aiConsentVersion === AI_CONSENT_VERSION;
 }
 
-export function requestAiConsentReview(): void {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(AI_CONSENT_REQUIRED_EVENT));
+export function shouldPromptAiConsent(
+  userId: string | undefined,
+  loadedFor: string | null,
+  state: Pick<UserAccountState, 'aiConsentStatus' | 'aiConsentVersion'> | null,
+): boolean {
+  if (!userId || loadedFor !== userId || !state) return false;
+  return state.aiConsentStatus === 'unknown'
+    || (state.aiConsentStatus === 'granted' && !hasCurrentAiConsent(state));
 }

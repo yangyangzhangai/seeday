@@ -4,6 +4,7 @@ const supabaseMocks = vi.hoisted(() => ({
   from: vi.fn(),
   upsert: vi.fn(),
   upload: vi.fn(),
+  scope: { userId: "u1" },
 }));
 
 vi.mock('../api/supabase', () => ({
@@ -18,7 +19,7 @@ vi.mock('./storageScope', async () => {
   return {
     ...actual,
     isMultiAccountIsolationV2Enabled: () => true,
-    readActiveStorageScope: () => ({ type: 'user' as const, userId: 'u1' }),
+    readActiveStorageScope: () => ({ type: 'user' as const, userId: supabaseMocks.scope.userId }),
   };
 });
 
@@ -41,6 +42,31 @@ describe('useOutboxStore', () => {
     supabaseMocks.upload.mockReset();
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it('orders deletion after a running write and cancels queued images', async () => {
+    const order: string[] = [];
+    let release = () => {};
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    let started = () => {};
+    const ready = new Promise<void>(resolve => { started = resolve; });
+    setOutboxExecutorForTests('chat.upsert', async () => {
+      started();
+      await delayed;
+      order.push('write');
+    });
+    setOutboxExecutorForTests('chat.delete', async () => { order.push('delete'); });
+    const { enqueue, flush } = useOutboxStore.getState();
+    const message = { id: 'm1', timestamp: Date.now(), content: 'sample', type: 'text', mode: 'record' } as const;
+    enqueue({ kind: 'chat.upsert', payload: { message } });
+    enqueue({ kind: 'image.reupload', payload: { messageId: 'm1', slot: 'imageUrl', storagePath: 'm1.jpg' } });
+    const pending = flush('u1');
+    await ready;
+    enqueue({ kind: 'chat.delete', payload: { messageId: 'm1' } });
+    release();
+    await pending;
+    expect(order).toEqual(['write', 'delete']);
+    expect(useOutboxStore.getState().entries).toEqual([]);
   });
 
   it('enqueues entries as pending', () => {
@@ -162,6 +188,42 @@ describe('useOutboxStore', () => {
     expect(next).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
     expect(useOutboxStore.getState().entries.map(entry => entry.attempts)).toEqual([0, 0]);
+  });
+
+  it('keeps the new account queue untouched when a previous flush resumes', async () => {
+    const executor = vi.fn().mockResolvedValue(undefined);
+    const queuedPreference = {
+      kind: 'preference.upsert',
+      payload: { ai_mode: 'van', ai_mode_enabled: true, daily_goal_enabled: true, annotation_drop_rate: 'low' },
+      consecutiveFailures: 0,
+    } as const;
+    useChatStore.setState({ messages: [], dateCache: {} });
+    let startLookup!: () => void;
+    let finishLookup!: (value: { data: []; error: null }) => void;
+    const lookupStarted = new Promise<void>((resolve) => { startLookup = resolve; });
+    const lookupResult = new Promise<{ data: []; error: null }>((resolve) => { finishLookup = resolve; });
+    supabaseMocks.from.mockReturnValue({
+      select: () => ({ eq: () => ({ in: () => { startLookup(); return lookupResult; } }) }),
+    });
+    setOutboxExecutorForTests('preference.upsert', executor);
+    useOutboxStore.getState().enqueue({
+      kind: 'mood.upsert',
+      payload: { messageId: 'old-account-test-message', patch: { mood_label: 'down' } },
+      consecutiveFailures: 0,
+    });
+    const oldFlush = useOutboxStore.getState().flush('u1');
+    await lookupStarted;
+    supabaseMocks.scope.userId = 'u2';
+    useOutboxStore.setState({ entries: [] });
+    const newEntry = useOutboxStore.getState().enqueue(queuedPreference);
+    finishLookup({ data: [], error: null });
+    try {
+      await oldFlush;
+      expect(executor).not.toHaveBeenCalled();
+      expect(useOutboxStore.getState().entries.map((entry) => entry.id)).toContain(newEntry);
+    } finally {
+      supabaseMocks.scope.userId = 'u1';
+    }
   });
 
   it('keeps only latest preference upsert entry', () => {

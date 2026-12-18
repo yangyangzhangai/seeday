@@ -1,3 +1,5 @@
+import { writeMessage } from './messageWrites';
+import { captureStorageGuard } from './storageScope';
 import { v4 as uuidv4 } from 'uuid';
 import { supabase } from '../api/supabase';
 import { autoDetectMood } from '../lib/mood';
@@ -355,6 +357,7 @@ export async function sendAutoRecognizedInputFlow(
 
   recordLiveInputClassification(classification);
 
+  const current = captureStorageGuard();
   const messageId = await dispatchAutoRecognizedInput(
     content,
     classification,
@@ -362,6 +365,7 @@ export async function sendAutoRecognizedInputFlow(
     sendMood,
     options,
   );
+  if (!current()) return null;
   emitLiveInputClassificationTelemetry(content.trim().length, classification);
 
   return {
@@ -397,9 +401,10 @@ export function closePreviousActivityLocal(messages: Message[], now: number): {
     }
   });
 
+  const current = captureStorageGuard();
   void (async () => {
     const session = await getSupabaseSession();
-    if (!session) return;
+    if (!session || !current(session.user.id)) return;
     await Promise.all(closedMessages.map(async (closedMessage) => {
       await supabase
         .from('messages')
@@ -423,8 +428,9 @@ export function closePreviousActivityLocal(messages: Message[], now: number): {
 }
 
 export async function syncClosedActivityToCloud(message: Message, duration: number): Promise<void> {
+  const current = captureStorageGuard();
   const session = await getSupabaseSession();
-  if (!session) return;
+  if (!session || !current(session.user.id)) return;
   await supabase
     .from('messages')
     .update({ duration, is_active: false })
@@ -522,21 +528,28 @@ export async function persistInsertedActivityResult(
   messagesToInsert: Message[],
   messagesToUpdate: Message[],
 ): Promise<void> {
+  const stillCurrent = captureStorageGuard();
   const insertPayload = messagesToInsert.map((message) => toDbMessage(message, userId));
 
   if (insertPayload.length > 0) {
-    await supabase.from('messages').insert(insertPayload);
+    const { error } = await supabase.from('messages').insert(insertPayload);
+    if (error) throw error;
   }
 
   for (const message of messagesToUpdate) {
-    await supabase
-      .from('messages')
-      .update({
-        timestamp: message.timestamp,
-        duration: message.duration,
-      })
-      .eq('id', message.id)
-      .eq('user_id', userId);
+    if (!stillCurrent(userId)) return;
+    try {
+      const { error } = await supabase
+        .from('messages')
+        .update({ timestamp: message.timestamp, duration: message.duration })
+        .eq('id', message.id)
+        .eq('user_id', userId);
+      if (error) throw error;
+    } catch {
+      // The insert succeeded. Retry only the affected neighbour, never the whole draft.
+      const { useOutboxStore } = await import('./useOutboxStore');
+      if (stillCurrent(userId)) useOutboxStore.getState().enqueue({ kind: 'chat.upsert', payload: { message } });
+    }
   }
 }
 
@@ -580,16 +593,20 @@ export async function persistMessageToSupabase(
   userId: string,
   isMood = message.isMood ?? false,
 ): Promise<void> {
-  const { error } = await supabase
-    .from('messages')
-    .upsert(
-      [{ ...toDbMessage(message, userId), is_mood: isMood }],
-      { onConflict: 'id' },
-    );
+  const current = captureStorageGuard();
+  await writeMessage(userId, message.id, async () => {
+    if (!current(userId)) return;
+    const { error } = await supabase
+      .from('messages')
+      .upsert(
+        [{ ...toDbMessage(message, userId), is_mood: isMood }],
+        { onConflict: 'id' },
+      );
 
-  if (error) {
-    throw new Error(error.message);
-  }
+    if (error) {
+      throw new Error(error.message);
+    }
+  });
 }
 
 export async function triggerMoodDetection(

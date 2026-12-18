@@ -1,5 +1,7 @@
 # Seeday 会员制度现行规格
 
+2026-12-18 · `paymentActions.ts` 统一导出支付适配器，`membershipActions.ts` 负责重新读取可信会员状态。个人页的 `membershipSync.ts` 只处理结账返回，不修改用户元数据。恢复过程中若服务器明确返回 `409 iap_account_mismatch`，继续检查下一笔。网络失败或其他服务错误时停止本批次。
+
 > DOC-DEPS: docs/PROJECT_MAP.md -> src/store/README.md -> api/README.md
 > 2026-12-17 本地代码。线上迁移、商店地区和原生交易待验。详细复测见 [B-03、04、08、10](SEEDAY_B_CODE_AUDIT.md)。
 
@@ -42,8 +44,8 @@
 ## 4. 交易交付
 
 - Free 会员卡转到升级页。购买弹窗从当前构建的支付适配器取价。缺失或周期错误的商品不能下单。日记、魔法笔、待办拆解是不同功能，旧 weekly、monthly 翻译键不代表周报或月报。
-- iOS 用 [StoreKit](../ios/App/App/SeedayIAPPlugin.swift) 的 displayPrice。按月及按年均需自动续期且周期匹配。登录账号 UUID 作为 appAccountToken。[订阅后端](../api/subscription.ts)核对 Apple 交易与账号，调用 [归属 RPC](../scripts/iap_subscription_owners.sql) 按环境、原始交易号绑定。409 表示账号不符，503 表示暂不能确认归属。旧无标识沙盒交易需重新测试购买。没有已知正式历史付费用户。
-- [iOS 适配器](../src/services/payment/iap/index.ts) 合并同一账号同一交易的并发请求。服务端验单并保存结果后才请求 finish。失败保留未完成交易，登录、联网、回前台再查。手动恢复才调用 AppStore.sync。用户取消、待批准和交付失败分开。过期返回 Free 不当作恢复成功。
+- iOS 用 [StoreKit](../ios/App/App/SeedayIAPPlugin.swift) 的 displayPrice。按月及按年均需自动续期且周期匹配。登录账号 UUID 作为 appAccountToken。[订阅后端](../api/subscription.ts)核对 Apple 交易与账号，调用 [归属 RPC](../scripts/iap_subscription_owners.sql) 按环境、原始交易号绑定。409 表示账号不符，503 表示暂不能确认归属。缺失 appAccountToken 的历史交易仅在同一环境、同一原始交易号已绑定当前账号时允许恢复，不允许由本次请求建立归属。
+- [iOS 适配器](../src/services/payment/iap/index.ts) 合并同一账号同一交易的并发请求。服务端验单并保存 Plus 权益后才请求 finish。失败保留未完成交易，登录、联网、回前台再查。手动恢复才调用 AppStore.sync。用户取消、待批准和交付失败分开。过期返回 Free 不当作恢复成功。
 - 个人设置有恢复和管理入口，删号确认页提示管理续订。取消续订在 Apple 进行。Seeday 已移除只清本地权益的 cancel 分支。删号不会停止平台扣款。
 - Web Stripe 使用 stripe_prices、stripe_checkout、stripe_finalize。服务端读取已配置的价格、校验周期，前端按币种格式化。参考 [Stripe Price](https://docs.stripe.com/api/prices/object) 和[币种规则](https://docs.stripe.com/currencies)。iOS 构建强制选择 IAP。
 - IAP 通过同一事务写入 Auth app_metadata 与账号快照，设备恢复和通知共享交易状态。

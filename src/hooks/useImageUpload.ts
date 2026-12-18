@@ -1,5 +1,6 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
 import { useAuthStore } from '../store/useAuthStore';
+import { captureStorageGuard } from '../store/storageScope';
 import { captureAccountSession } from '../store/accountSession';
 import { useState } from 'react';
 import { supabase } from '../api/supabase';
@@ -77,9 +78,10 @@ export function useImageUpload() {
    */
   async function upload(file: File | Blob, messageId: string, slot: ChatImageSlot = 'imageUrl'): Promise<string> {
     const ownerId = useAuthStore.getState().user?.id;
+    const sameScope = captureStorageGuard();
     const sameAccount = captureAccountSession(ownerId);
     const check = () => {
-      if (ownerId && !sameAccount(useAuthStore.getState().user?.id)) throw new Error('account_changed');
+      if (!sameScope(ownerId) || (ownerId && !sameAccount(useAuthStore.getState().user?.id))) throw new Error('account_changed');
     };
     setUploading(true);
     try {
@@ -137,8 +139,10 @@ export function useImageUpload() {
    */
   async function remove(messageId: string, slot: ChatImageSlot, currentUrl?: string): Promise<void> {
     if (currentUrl?.startsWith('data:')) return; // local-only, nothing to remove
+    const current = captureStorageGuard();
+    const sameAccount = captureAccountSession(useAuthStore.getState().user?.id);
     const session = await getSupabaseSession();
-    if (!session) return;
+    if (!session || !current(session.user.id) || !sameAccount(session.user.id)) return;
     if (session.user.id !== useAuthStore.getState().user?.id) return;
     const extractedPath = ownedImagePath(currentUrl ?? '', session.user.id);
     if (currentUrl && !extractedPath) return;

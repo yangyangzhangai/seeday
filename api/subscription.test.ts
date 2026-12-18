@@ -80,6 +80,17 @@ describe('Apple subscription ownership', () => {
     await expect(confirmIapOwner(tx, 'other', 'renewal', 'sandbox', claim)).rejects.toThrow('iap_account_mismatch');
     expect(claim).not.toHaveBeenCalled();
   });
+  it('checks previously verified ownership without claiming legacy tokenless transactions', async () => {
+    const claim = vi.fn();
+    const findExisting = vi.fn().mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: { user_id: 'abc' }, error: null });
+    const legacy = { ...tx, appAccountToken: undefined };
+    const checkOwner = () => confirmIapOwner(legacy, 'abc', 'renewal', 'sandbox', claim, findExisting);
+    await expect(checkOwner()).rejects.toThrow('iap_account_mismatch');
+    await expect(checkOwner()).resolves.toBeUndefined();
+    expect(claim).not.toHaveBeenCalled();
+  });
+
   it('requires a matching ledger entry and fails closed on database errors', async () => {
     const claim = vi.fn().mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: false })
       .mockResolvedValueOnce({ error: {} });

@@ -1,6 +1,13 @@
 # Store Layer Guide
 
+2026-12-18 · `paymentActions.ts` 统一导出当前支付适配器，`membershipActions.ts` 从服务端刷新会员。账号资料写入和授权决定按用户串行提交，只有显式授权或拒绝、撤回重试能写入授权字段。图片补传会复核会话、账号及图片位置，只保存私有对象引用。
+
 2026-12-17 · monitorMembership 在登录、回前台、前台每五分钟和交易更新时刷新可信会员状态，每 30 秒检查本地到期。见 [B-10](../../docs/MEMBERSHIP_SPEC.md)。
+2026-12-16 · A-22–A-34. Reset all twelve domain stores without persisting empty defaults before hydrating the next scope. Sign-out preserves the owner's offline work. Confirmed deletion clears scoped storage. `captureStorageGuard` checks both the original account and the login revision before delayed callbacks can write. Unknown legacy records stay outside user scopes. New outbox entries carry an owner. A `chat.delete` entry supersedes pending message, image and mood work, waits for in-flight message writes and stays queued on failure. See `messageWrites.ts`, `chatDateActions.ts` and `accountIsolation.integration.test.ts`.
+
+2026-12-16. `consentLoadedFor` identifies the account whose consent has been read or explicitly saved. Auth startup uses one account-state load, checks the active storage scope, and keeps pending refusals ahead of stale cloud grants. Failed reads cannot create a default row. `passwordRecoveryActions` uses an isolated recovery session. `imagePickerActions` serializes image picking and discards results after an account switch.
+
+2026-12-04: Outbox flushes are serialized per account and storage-scope revision. A scope change supersedes earlier flushes, including work awaiting an orphan-mood check or metadata serialization. Scope-aware metadata writes verify their expected account immediately before submission.
 
 2026-12-03: Pending annotation reads, writes and retries are scoped to the originating account epoch, including A-to-B-to-A switches.
 
@@ -38,7 +45,7 @@
 3. 新增持久化字段要考虑清理策略，避免 localStorage 无限增长。
 4. 跨 store 调用优先使用 `useXxxStore.getState()`，避免循环依赖。
 5. `useAuthStore` 邮箱注册采用“验证码确认”链路：`signUp(...)` 发起注册后，通过 `verifySignUpCode(email, code)` 完成 `verifyOtp(type='signup')` 校验（`resendSignUpCode(email)` 负责重发）。
-6. `useAuthStore.deleteAccount()` 统一编排账号删除；Apple-linked iOS 用户先经原生 Apple sheet 获取一次性 authorization code，再调用 `/api/delete-account`，成功后才清理本地 scope 并退出。
+6. `useAuthStore.deleteAccount(origin)` 使用确认页记录的账号及本地作用域代次。使用 Apple 登录的 iOS 账号先经原生授权，再校验上下文后调用 `/api/delete-account`。收到成功响应后，仅当原账号仍为当前会话才调用 Supabase 退出，由标准退出事件清理本地数据。历史待删除流程也使用同一绑定。
 
 ## Annotation Store Notes
 ## Chat Input Classification
@@ -62,7 +69,7 @@
 - recovery nudge 触发时段：优先使用目标历史完成时段；无历史时默认中午 12 点窗口（±2h）；同一 key 每天最多提醒 2 次，二次提醒最小间隔 4 小时。
 - 新增一次性 2 星奖励状态：点击中断挽回建议后激活，完成匹配 todo/bottle 时由 `consumeRecoveryBonusForCompletion()` 消费并返回奖励星数。
 - 新增“长期未完成待办预拆解”透传：suggestion 命中 stale todo 时，payload 可携带 `decomposeSteps`；点击建议后通过 `pendingSuggestionIntent` 跨页传递给 Growth 页并落地子待办（已存在子待办时跳过重复创建）。
-- 新增横向联想中间层透传：`useAnnotationStore` 会在 `userContext` 附带 `userId`（若存在），供服务端按 user+aiMode 维护联想采样去重状态，并将采样指令注入 prompt U4（服务端优先持久化到 `user_metadata.lateral_association_state_v1`）。
+- 横向联想与叙事缓存按服务端认证账号和当前 AI 人格隔离，客户端不再传递账号标识。
 - 新增低叙事密度触发透传：`useAnnotationStore` 会接收 `/api/annotation` 返回的 `narrativeEvent` 元数据（`eventType/eventId/instruction/isTriggeredReply`），用于识别本次回复是否来自低密度事件注入。
 - 待办完成事件已与普通记录分流：`GrowthTodoSection`/`FocusMode` 在完成待办时触发 `activity_completed`，普通输入仍走 `activity_recorded`。
 - 待办完成会透传 `eventData.todoCompletionContext`（importance/recurrence/createdAt/ageDays/bottle/threeMonth），用于让 annotation 感知“这是待办完成”。

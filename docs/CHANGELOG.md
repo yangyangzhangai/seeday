@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-18 · 合并 A 送审修复
+
+- 合入 `codex/reviewer-a-fixes` 至 main。保留三语保存成功提示、DeepSeek 单供应商、私有图片引用及 B-10 服务端通知。新增邮箱验证码找回、原生选图和账号切换时的异步任务隔离。
+- 离线拒绝优先于旧授权。补传图片时重新检查账号和图片位置，删除消息会取消对应的待处理任务。
+- iOS 使用一个控制器注册键盘、认证存储、选图和 StoreKit 插件。无账号标识的历史交易只允许恢复已绑定的同环境同账号订单。风险集中在原生交互与真实交易，回退时以合并前 main 为基线，保留服务端交易台账。
+
 2026-12-17 · [326c8ea](https://github.com/yangyangzhangai/seeday/commit/326c8eae514933f9d5db0cfd4001335d120b55e3) 已推送，[GitHub Quality](https://github.com/yangyangzhangai/seeday/actions/runs/50076450680) 与两个 Vercel 项目均报成功。生产、沙盒路径空 POST 各返回 400，普通订阅接口无令牌返回 401。仅证实路由已上线。尚未核实云端变量、Supabase 迁移、Apple 签名投递、真实交易及 iOS 真机。 本地 921 项单测、49 项 SQL 断言、类型、密钥扫描、Web 和 iOS 网页资源构建通过。
 
 2026-12-17 · B-10 · 购买和恢复改用 Apple 签名交易，复用订阅端点处理 V2。按环境独立记账，沙盒写权益需专用账号。增加 SQL 迁移、模拟回归与 Apple TEST 脚本。iOS API 切至 www 直连地址。见[交接与回退](MEMBERSHIP_SPEC.md)。
@@ -30,6 +36,37 @@
 - B-11、12 收敛服务端日志及异常响应。关闭发布源码映射。批注和日记增加定位举报，邮箱选填，默认不带正文。
 - 清理 20 个冗余源码文件，保留仍用于其他构建的 Stripe、兼容路由和历史数据读取。修正前端和 Node 独立类型检查错误。
 - 本地 116 个测试文件、886 项测试通过。Web 和 iOS 网页资源构建、独立类型检查、lint:all、状态一致性、全量密钥扫描通过。未完成项以[本次验收记录](SEEDAY_B_CODE_AUDIT.md)为准。本轮未部署或执行数据库变更，未使用真实交易和用户数据。
+## 2026-12-16 — A-22 through A-36 follow-up
+
+- Isolate login lifetimes, preserve scoped offline work, discard stale callbacks and prevent unowned legacy imports. Bind chat, profile, report, telemetry and reminder operations to their originating account.
+- Preserve rejected drafts, queue failed edits, prioritize deletions over older writes and retain unloaded image retries. Respect local consent withdrawal in plant generation. Drain pending StoreKit transactions and reject expired plan snapshots.
+- Disable distributed Vite source maps. Align app and tooling types with installed dependencies and add seven regression checks. See `docs/SEEDAY_A_CODE_AUDIT.md` for test evidence and live checks still outstanding.
+
+## 2026-12-16 — device review follow-up
+
+- A-17. Check iOS camera permission before presenting capture. Support photos and files through system pickers for chat images and avatars.
+- A-18. Wait for the current account's consent record before automatic prompting. Blocked AI requests no longer reopen the dialog. Preserve declined and withdrawn decisions during startup and pending writes.
+- A-19. Add email-code password recovery to both login forms using an isolated in-memory Supabase session. The Reset Password email must include `{{ .Token }}`.
+- A-21. Display the existing benefits card for Pro accounts without an upgrade button. Added localized Chinese, English and Italian copy.
+
+## 2026-12-16 — iOS API endpoint (A-20)
+
+- Use `https://www.seedayapp.com/api` for new iOS bundles to avoid the root domain's redirect loop on subscription and AI requests. Updated the iOS examples to match. Build 61 retains its original endpoint.
+
+## 2026-12-11 — pre-submission account binding
+
+- Derive annotation cache, narrative state and telemetry ownership from the authenticated server session. The app no longer sends an annotation owner field.
+- Bind account deletion to the confirmed account and storage scope across Apple reauthorization and session lookup. The server accepts an account assertion for newer builds and validates it before side effects. Post-deletion sign-out rechecks the active account.
+
+## 2026-12-10 — iOS code re-review fixes
+
+- Bound AI requests to the initiating account and storage-scope revision, with consent checked again before sending.
+- Preserved StoreKit restore order and continued to the next candidate only on an explicit account ownership conflict. Purchase and restore report success only when verification delivers Plus.
+- Retried legacy iOS session cleanup on Keychain reads, including after interrupted migration.
+
+## 2026-12-04 — iOS pre-submission hardening
+
+- 2026-12-04: Applied A-side review fixes locally. Outbox work is bound to the storage-scope revision. iOS OAuth exchanges authorization codes with PKCE and session storage migrates to device-only Keychain. The iOS paywall uses StoreKit prices, provides explicit restore, and acknowledges transactions only after verified entitlement delivery. Input telemetry no longer sends or stores raw input on current paths. Capacitor iOS is pinned to 7.6.9 and UIKit public notifications replace the keyboard dependency. Final signed TestFlight, Sandbox, production deployment and disclosure verification remain pending. See docs/SEEDAY_A_CODE_AUDIT.md.
 
 ## 2026-12-03 · B 角色送审审核修复
 

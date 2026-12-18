@@ -1,5 +1,13 @@
 # Auth Module
 
+2026-12-16 · Sign-out and switching accounts invalidate pending reads and callbacks. Sign-out retains scoped offline queues for the original user. Confirmed deletion purges that user's local records. Old drafts and other unowned records are left in storage without being imported automatically.
+
+2026-12-16. Both login forms open `PasswordRecovery` in place. An email recovery OTP is verified with `type: 'recovery'` in a nonpersistent Supabase client. Only the verified email may set the password. The recovery session is signed out locally without changing the App session. The user returns to sign in with the new password. Resends have a 60-second cooldown.
+
+Before release, check Auth → Email Templates → Reset Password in the target Supabase project. The email must display `{{ .Token }}`. A template containing only `{{ .ConfirmationURL }}` cannot complete this code-based flow. Do not change the registration template. Verify with a disposable account, including expired codes and sign-in after reset. See [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates).
+
+2026-12-04: Native OAuth uses a PKCE authorization-code callback at the configured exact endpoint. The native bridge ignores session fragments and does not accept arbitrary callback paths. The existing web flow is unchanged. iOS auth storage migrates into device-only Keychain.
+
 ## Entry
 
 - Page entry: `src/features/auth/AuthPage.tsx`
@@ -38,7 +46,7 @@
 
 ## Upstream Dependencies
 
-- Store: `src/store/useAuthStore.ts` (`deleteAccount()` owns reauthorization, server deletion, sign-out, and local cleanup orchestration)
+- Store: `src/store/useAuthStore.ts` (`deleteAccount(origin)` delegates to `src/store/authAccountDeletion.ts` for account-bound reauthorization, server deletion and guarded sign-out)
 - Native Apple bridge: `src/services/native/appleSignInService.ts`
 - Mobile OAuth bridge: `src/lib/mobileAuthBridge.ts` (Capacitor `appUrlOpen` callback handling)
 - App routing: `src/App.tsx`

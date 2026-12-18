@@ -5,6 +5,7 @@
  * - App 前后台切换：调度/取消 idle nudge
  * - 前台时：到时间弹 App 内弹窗
  */
+import { captureStorageGuard } from '../store/storageScope';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { useAuthStore } from '../store/useAuthStore';
@@ -166,6 +167,7 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
   const scheduleTodayNativeReminders = useCallback(async () => {
     if (!user?.id || !userProfileV2) return;
     const manual = (userProfileV2.manual ?? {}) as UserProfileManualV2;
+    const current = captureStorageGuard();
     const reminderEnabled = manual.reminderEnabled !== false;
     const countryCode =
       typeof metadataCountryCode === 'string' && /^[A-Za-z]{2}$/.test(metadataCountryCode.trim())
@@ -173,11 +175,12 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
         : 'CN';
 
     try {
-      await useReminderStore.getState().syncCloudResponses(user.id);
+      if (reminderEnabled) await useReminderStore.getState().syncCloudResponses(user.id);
     } catch {
       // 云端回执暂时不可用时继续使用本地确认状态
     }
     try {
+      if (!current(user.id) || useAuthStore.getState().userProfileV2 !== userProfileV2) return;
       await scheduleRemindersForToday({
         manual,
         aiMode: preferences.aiMode,
@@ -204,7 +207,7 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
   useEffect(() => {
     if (!user?.id) return;
     const pending = consumePendingNotificationConfirm(pendingConfirmStorageKey);
-    if (!pending) return;
+    if (!pending || useAuthStore.getState().userProfileV2?.manual?.reminderEnabled === false) return;
     void confirmReminderActivity(pending.type, user.id, pending.occurrence);
   }, [user?.id, pendingConfirmStorageKey]);
 
@@ -277,11 +280,14 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
       const aiMode = preferences.aiMode;
       const userName = user?.user_metadata?.display_name as string | undefined;
 
+      if (manual.reminderEnabled === false || !userProfileV2) return;
+      const current = captureStorageGuard();
       if (isActive) {
         void (async () => {
           await cancelIdleNudge(user?.id);
           // Re-check cloud receipts before schedule rebuild and grace-window popup.
           await scheduleTodayNativeReminders();
+          if (!current(user.id) || useAuthStore.getState().userProfileV2?.manual?.reminderEnabled === false) return;
           const foregroundManual = (userProfileV2?.manual ?? {}) as UserProfileManualV2;
           const foregroundSchedule = buildFrontendCheckSchedule(foregroundManual);
           const foregroundNow = Date.now();

@@ -1,5 +1,6 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/growth/GrowthPage.tsx
 // Unified Todo Store — merges old useTodoStore + useGrowthTodoStore
+import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { v4 as uuidv4 } from 'uuid';
@@ -71,9 +72,11 @@ export const useTodoStore = create<TodoState>()(
       // 策略：推 pending/failed → 收集仍然失败的 → 拉云端（软删除过滤）→ 合并失败的进去
       // syncState='synced' 但云端没有的条目 = 已在其他设备删除，本地也移除（防复活）
       fetchTodos: async () => {
+        const stillCurrent = captureStorageGuard();
         set({ isLoading: true, lastSyncError: null });
         try {
           const session = await getSupabaseSession();
+          if (!stillCurrent(session?.user.id)) return;
           if (!session) {
             set({ isLoading: false, hasHydrated: true });
             return;
@@ -93,11 +96,13 @@ export const useTodoStore = create<TodoState>()(
             set({ pendingDeletedTodoIds: Object.fromEntries(pendingDeleteEntries) });
           }
           await useOutboxStore.getState().flush(session.user.id);
+          if (!stillCurrent()) return;
           if (pendingDeletedIds.size > 0) {
             await Promise.all(Array.from(pendingDeletedIds).map((todoId) => bgSyncDelete(todoId)));
           }
 
           // ① 找出本地所有未同步的条目（pending / failed / 无 syncState 的旧数据）
+          if (!stillCurrent()) return;
           const localTodos = get().todos.filter((todo) => !pendingDeletedIds.has(todo.id));
           const needsPush = localTodos.filter(
             (t) => !t.syncState || t.syncState === 'pending' || t.syncState === 'failed'
@@ -105,6 +110,7 @@ export const useTodoStore = create<TodoState>()(
           const pushTodoById = new Map(needsPush.map((todo) => [todo.id, todo]));
 
           async function upsertTodo(todo: Todo): Promise<void> {
+            if (!stillCurrent()) return;
             const { error } = await supabase
               .from('todos')
               .upsert([toDbTodo(todo, session.user.id)], { onConflict: 'id' });
@@ -152,6 +158,7 @@ export const useTodoStore = create<TodoState>()(
             })
           );
 
+          if (!stillCurrent()) return;
           await Promise.all(
             childTodos.map(async (todo) => {
               try {
@@ -162,6 +169,7 @@ export const useTodoStore = create<TodoState>()(
             })
           );
 
+          if (!stillCurrent()) return;
           const stillFailed = Array.from(failedById.values());
 
           // ③ 拉云端（只拉未软删除的）
@@ -171,6 +179,7 @@ export const useTodoStore = create<TodoState>()(
             .eq('user_id', session.user.id)
             .is('deleted_at', null);
 
+          if (!stillCurrent()) return;
           if (error) {
             if (import.meta.env.DEV) console.error('Error fetching todos:', error);
             set({ isLoading: false, hasHydrated: true, lastSyncError: error.message });
@@ -215,6 +224,7 @@ export const useTodoStore = create<TodoState>()(
           if (orphanCascadeIds.length > 0) {
             orphanCascadeIds.forEach((todoId) => {
               void bgSyncDelete(todoId).then((ok) => {
+                if (!stillCurrent()) return;
                 if (ok) return;
                 ensureTodoDeleteQueued(todoId);
               });
@@ -253,6 +263,7 @@ export const useTodoStore = create<TodoState>()(
             };
           });
         } catch (err) {
+          if (!stillCurrent()) return;
           set({
             isLoading: false,
             hasHydrated: true,
@@ -402,6 +413,7 @@ export const useTodoStore = create<TodoState>()(
 
       // ── Delete todo (template cascade + annotation + Supabase) ──
       deleteTodo: (id) => {
+        const stillCurrent = captureStorageGuard();
         const todo = get().todos.find((t) => t.id === id);
         if (!todo) return;
         const allTodos = get().todos;
@@ -442,6 +454,7 @@ export const useTodoStore = create<TodoState>()(
           }));
           idsToDelete.forEach((todoId) => {
             void bgSyncDelete(todoId).then((ok) => {
+              if (!stillCurrent()) return;
               if (ok) {
                 clearPendingDeletion(todoId);
                 return;
@@ -465,6 +478,7 @@ export const useTodoStore = create<TodoState>()(
           }));
           idsToDelete.forEach((todoId) => {
             void bgSyncDelete(todoId).then((ok) => {
+              if (!stillCurrent()) return;
               if (ok) {
                 clearPendingDeletion(todoId);
                 return;

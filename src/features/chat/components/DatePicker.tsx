@@ -1,5 +1,6 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
 import { useStoredImage } from '../../../hooks/useStoredImage';
+import { useImagePicker } from '../../../hooks/useImagePicker';
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -81,7 +82,11 @@ export const DatePicker: React.FC<DatePickerProps> = ({ selectedDate, onDateChan
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [stripStart, setStripStart] = useState<Date>(() => shiftDate(selectedDate, -DATE_PAST_PRELOAD_DAYS));
   const popupRef = useRef<HTMLDivElement>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
+  const { input: fileRef, open: openAvatarPicker } = useImagePicker(([file]) => {
+    setCropFile(file);
+    setShowAvatarMenu(false);
+    setShowAvatarModal(false);
+  });
   const stripRef = useRef<HTMLDivElement | null>(null);
   const prependPendingRef = useRef<number | null>(null);
   const hasInitialCenteredRef = useRef(false);
@@ -447,7 +452,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({ selectedDate, onDateChan
                   className="app-body block w-full px-4 py-2 text-left text-[#2F3E33] hover:bg-white/70"
                   onClick={() => {
                     triggerLightHaptic();
-                    fileRef.current?.click();
+                    void openAvatarPicker();
                   }}
                 >
                   {t('auth_change_avatar')}

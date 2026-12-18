@@ -2,6 +2,7 @@
 /**
  * 当前 active session + 今日会话列表
  */
+import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
@@ -44,12 +45,16 @@ export const useTimingStore = create<TimingState>()(
       lastFetchedAt: null,
 
       loadToday: async (userId) => {
+        const stillCurrent = captureStorageGuard();
         const { sessions, active } = await fetchReconciledTodaySessions(userId);
+        if (!stillCurrent(userId)) return;
         set({ todaySessions: sessions, activeSession: active, lastFetchedAt: Date.now() });
       },
 
       start: async (userId, type, source) => {
+        const stillCurrent = captureStorageGuard();
         const session = await startSession(userId, type, source);
+        if (!stillCurrent(userId)) return;
         if (!session) return;
         set((prev) => ({
           activeSession: session,
@@ -63,8 +68,10 @@ export const useTimingStore = create<TimingState>()(
       },
 
       endActive: async (userId) => {
+        const stillCurrent = captureStorageGuard();
         const endedAt = Date.now();
         await endActiveSession(userId);
+        if (!stillCurrent(userId)) return;
         set((prev) => ({
           activeSession: null,
           todaySessions: prev.todaySessions.map((s) =>

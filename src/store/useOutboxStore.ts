@@ -1,12 +1,13 @@
 // DOC-DEPS: LLM.md -> docs/DATA_STORAGE_AUDIT_REPORT.md -> src/store/README.md
 import { imageReference } from '../lib/chatImageStorage';
 import { captureAccountSession } from './accountSession';
+import { waitForMessageWrites } from './messageWrites';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { v4 as uuidv4 } from 'uuid';
 import { supabase } from '../api/supabase';
 import { getSupabaseSession } from '../lib/supabase-utils';
-import { toDbAnnotation, toDbReport, toDbMessage } from '../lib/dbMappers';
+import { toDbAnnotation, toDbReport } from '../lib/dbMappers';
 import { PERSIST_KEYS } from './persistKeys';
 import type { AIAnnotation } from '../types/annotation';
 import type { PlantCategoryKey } from '../types/plant';
@@ -15,7 +16,7 @@ import type { Report } from './useReportStore';
 import type { ReminderResponseDraft } from '../services/reminder/reminderResponse';
 import { upsertReminderResponse } from '../api/reminderResponses';
 import { createScopedJSONStorage } from './scopedPersistStorage';
-import { isMultiAccountIsolationV2Enabled, readActiveStorageScope } from './storageScope';
+import { getStorageScopeRevision, isMultiAccountIsolationV2Enabled, readActiveStorageScope } from './storageScope';
 import { formatUserFacingDiagnostic, logDiagnostic } from '../lib/diagnostics';
 import {
   collectUniqueMessages,
@@ -26,6 +27,7 @@ import {
 const MAX_CONSECUTIVE_FAILURES = 3;
 const OUTBOX_COOLDOWN_MS = 60 * 60 * 1000;
 const MAX_OUTBOX_ATTEMPTS = 15;
+const activeFlushes = new Set<string>();
 
 type MoodPatch = {
   mood_label?: string | null;
@@ -168,12 +170,30 @@ type ReminderResponseOutboxEntry = {
   lastError?: string;
 };
 
-export type OutboxEntry = MoodOutboxEntry | FocusOutboxEntry | ReportOutboxEntry | AnnotationOutboxEntry | AnnotationOutcomeOutboxEntry | ChatOutboxEntry | TodoDeleteOutboxEntry | PlantDirectionOutboxEntry | ImageReuploadOutboxEntry | PreferenceUpsertOutboxEntry | ReminderResponseOutboxEntry;
-export type OutboxEntryInput<T extends OutboxEntry = OutboxEntry> = T extends OutboxEntry
-  ? Omit<T, 'id' | 'attempts' | 'status' | 'lastError' | 'consecutiveFailures'> & { consecutiveFailures?: number }
-  : never;
+type ChatDeleteEntry = Omit<MoodOutboxEntry, 'kind' | 'payload'> & {
+  kind: 'chat.delete';
+  payload: { messageId: string };
+};
 
-type OutboxExecutor = (entry: OutboxEntry, userId: string) => Promise<void>;
+export type OutboxEntry = (ChatDeleteEntry | MoodOutboxEntry | FocusOutboxEntry | ReportOutboxEntry | AnnotationOutboxEntry | AnnotationOutcomeOutboxEntry | ChatOutboxEntry | TodoDeleteOutboxEntry | PlantDirectionOutboxEntry | ImageReuploadOutboxEntry | PreferenceUpsertOutboxEntry | ReminderResponseOutboxEntry) & { ownerId?: string };
+type EntryInput<T> = T extends OutboxEntry
+  ? Omit<T, 'id' | 'attempts' | 'status' | 'lastError' | 'ownerId' | 'consecutiveFailures'> & { consecutiveFailures?: number }
+  : never;
+export type OutboxEntryInput = EntryInput<OutboxEntry>;
+
+type ScopeGuard = () => boolean;
+type OutboxExecutor = (entry: OutboxEntry, userId: string, isCurrent: ScopeGuard) => Promise<void>;
+
+function captureFlushScope(userId: string): ScopeGuard {
+  const current = captureAccountSession(userId);
+  const revision = getStorageScopeRevision();
+  return () => {
+    if (!current(userId) || revision !== getStorageScopeRevision()) return false;
+    if (!isMultiAccountIsolationV2Enabled()) return true;
+    const scope = readActiveStorageScope();
+    return scope.type === 'user' && scope.userId === userId;
+  };
+}
 
 async function executeMoodEntry(entry: MoodOutboxEntry, userId: string): Promise<void> {
   const { error } = await supabase.from('moods').upsert(
@@ -221,15 +241,13 @@ async function executeAnnotationOutcomeEntry(entry: AnnotationOutcomeOutboxEntry
   if (error) throw error;
 }
 
-async function executeChatEntry(entry: ChatOutboxEntry, userId: string): Promise<void> {
-  const { error } = await supabase
-    .from('messages')
-    .upsert([toDbMessage(entry.payload.message, userId)], { onConflict: 'id' });
-  if (error) throw error;
+async function executeChatEntry(entry: ChatOutboxEntry, userId: string, isCurrent: ScopeGuard): Promise<void> {
+  const { persistMessageToSupabase } = await import('./chatActions');
+  if (!isCurrent()) return;
+  await persistMessageToSupabase(entry.payload.message, userId);
 }
 
-async function executeTodoDeleteEntry(entry: TodoDeleteOutboxEntry, userId: string): Promise<void> {
-  const current = captureAccountSession(userId);
+async function executeTodoDeleteEntry(entry: TodoDeleteOutboxEntry, userId: string, isCurrent: ScopeGuard): Promise<void> {
   const deletedAt = new Date().toISOString();
   const { data, error } = await supabase
     .from('todos')
@@ -244,7 +262,7 @@ async function executeTodoDeleteEntry(entry: TodoDeleteOutboxEntry, userId: stri
   }
 
   const { useTodoStore } = await import('./useTodoStore');
-  if (!current(userId)) return;
+  if (!isCurrent()) return;
   useTodoStore.setState((state) => {
     if (!(entry.payload.todoId in state.pendingDeletedTodoIds)) return state;
     const nextPending = { ...state.pendingDeletedTodoIds };
@@ -262,12 +280,15 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([arr], { type: mime });
 }
 
-async function executeImageReuploadEntry(entry: ImageReuploadOutboxEntry, userId: string): Promise<void> {
-  if (entry.payload.ownerId && entry.payload.ownerId !== userId) throw new Error('image_account_mismatch');
-  const current = captureAccountSession(userId);
+class MessageNotLoaded extends Error {}
+
+async function executeImageReuploadEntry(entry: ImageReuploadOutboxEntry, userId: string, isCurrent: ScopeGuard): Promise<void> {
   const { useChatStore } = await import('./useChatStore');
-  if (!current(userId)) throw new Error('image_account_changed');
-  const message = useChatStore.getState().messages.find(m => m.id === entry.payload.messageId);
+  if (!isCurrent()) return;
+  if (entry.payload.ownerId && entry.payload.ownerId !== userId) return;
+  const { messages, dateCache } = useChatStore.getState();
+  const message = collectUniqueMessages(messages, dateCache).find(m => m.id === entry.payload.messageId);
+  if (!message) throw new MessageNotLoaded();
   const dataUrl = entry.payload.slot === 'imageUrl' ? message?.imageUrl : message?.imageUrl2;
   if (!dataUrl?.startsWith('data:')) return; // already uploaded or evicted
   const blob = dataUrlToBlob(dataUrl);
@@ -276,16 +297,16 @@ async function executeImageReuploadEntry(entry: ImageReuploadOutboxEntry, userId
     .from('seeday-images')
     .upload(path, blob, { upsert: true, contentType: 'image/jpeg' });
   if (error) throw error;
-  if (!current(userId) || (isMultiAccountIsolationV2Enabled() && readActiveStorageScope().userId !== userId)) throw new Error('image_account_changed');
-  const latest = useChatStore.getState().messages.find(m => m.id === entry.payload.messageId);
-  if (latest?.[entry.payload.slot] !== dataUrl) return;
-  await useChatStore.getState().updateMessageImage(entry.payload.messageId, entry.payload.slot, imageReference(path));
+  if (!isCurrent()) return;
+  const latest = useChatStore.getState();
+  const slot = entry.payload.slot;
+  const target = collectUniqueMessages(latest.messages, latest.dateCache).find(m => m.id === message.id);
+  if (target?.[slot] === dataUrl) await latest.updateMessageImage(message.id, slot, imageReference(path));
 }
 
-async function executePreferenceUpsertEntry(entry: PreferenceUpsertOutboxEntry, userId: string): Promise<void> {
-  const current = captureAccountSession(userId);
+async function executePreferenceUpsertEntry(entry: PreferenceUpsertOutboxEntry, userId: string, isCurrent: ScopeGuard): Promise<void> {
   const { patchUserMetadata } = await import('./authMetadataQueue');
-  if (!current(userId)) throw new Error('account_changed');
+  if (!isCurrent()) return;
   const { error } = await patchUserMetadata(entry.payload, userId);
   if (error) throw error;
 }
@@ -316,12 +337,12 @@ async function executeReminderResponseEntry(
   await upsertReminderResponse(userId, entry.payload.response);
 }
 
-async function updateChatMessageSyncStatus(active: () => boolean, entry: ChatOutboxEntry, status: 'pending' | 'failed' | 'synced', error?: string): Promise<void> {
+async function updateChatMessageSyncStatus(entry: ChatOutboxEntry, status: 'pending' | 'failed' | 'synced', isCurrent: ScopeGuard, error?: string): Promise<void> {
   const [{ useChatStore }, { applyChatMessageSyncState }] = await Promise.all([
     import('./useChatStore'),
     import('./chatSyncHelpers'),
   ]);
-  if (!active()) return;
+  if (!isCurrent()) return;
   useChatStore.setState((state) => applyChatMessageSyncState(
     state as import('./useChatStore.types').ChatState,
     entry.payload.message.id,
@@ -330,17 +351,41 @@ async function updateChatMessageSyncStatus(active: () => boolean, entry: ChatOut
   ));
 }
 
+export function isMessagePendingDeletion(id: string): boolean {
+  return useOutboxStore.getState().entries.some(e => e.kind === 'chat.delete' && e.payload.messageId === id);
+}
+
+function messageKey(entry: OutboxEntryInput): string | undefined {
+  if (entry.kind === 'chat.upsert') return entry.payload.message.id;
+  if (entry.kind === 'image.reupload' || entry.kind === 'mood.upsert' || entry.kind === 'chat.delete') {
+    return entry.payload.messageId;
+  }
+}
+
+async function deleteChatEntry(entry: OutboxEntry, userId: string, current: ScopeGuard) {
+  if (entry.kind !== 'chat.delete') return;
+  const { messageId } = entry.payload;
+  await waitForMessageWrites(userId, messageId);
+  if (!current()) return;
+  const moods = await supabase.from('moods').delete().eq('message_id', messageId).eq('user_id', userId);
+  if (moods.error) throw moods.error;
+  if (!current()) return;
+  const messages = await supabase.from('messages').delete().eq('id', messageId).eq('user_id', userId);
+  if (messages.error) throw messages.error;
+}
+
 const outboxExecutors: Record<OutboxEntry['kind'], OutboxExecutor> = {
   'mood.upsert': (entry, userId) => executeMoodEntry(entry as MoodOutboxEntry, userId),
   'focus.insert': (entry, userId) => executeFocusEntry(entry as FocusOutboxEntry, userId),
   'report.upsert': (entry, userId) => executeReportEntry(entry as ReportOutboxEntry, userId),
   'annotation.insert': (entry, userId) => executeAnnotationEntry(entry as AnnotationOutboxEntry, userId),
   'annotation.outcome': (entry, userId) => executeAnnotationOutcomeEntry(entry as AnnotationOutcomeOutboxEntry, userId),
-  'chat.upsert': (entry, userId) => executeChatEntry(entry as ChatOutboxEntry, userId),
-  'todo.delete': (entry, userId) => executeTodoDeleteEntry(entry as TodoDeleteOutboxEntry, userId),
+  'chat.delete': deleteChatEntry,
+  'chat.upsert': (entry, userId, isCurrent) => executeChatEntry(entry as ChatOutboxEntry, userId, isCurrent),
+  'todo.delete': (entry, userId, isCurrent) => executeTodoDeleteEntry(entry as TodoDeleteOutboxEntry, userId, isCurrent),
   'plant.directionOrder': (entry, userId) => executePlantDirectionEntry(entry as PlantDirectionOutboxEntry, userId),
-  'image.reupload': (entry, userId) => executeImageReuploadEntry(entry as ImageReuploadOutboxEntry, userId),
-  'preference.upsert': (entry, userId) => executePreferenceUpsertEntry(entry as PreferenceUpsertOutboxEntry, userId),
+  'image.reupload': (entry, userId, isCurrent) => executeImageReuploadEntry(entry as ImageReuploadOutboxEntry, userId, isCurrent),
+  'preference.upsert': (entry, userId, isCurrent) => executePreferenceUpsertEntry(entry as PreferenceUpsertOutboxEntry, userId, isCurrent),
   'reminder.response': (entry, userId) => executeReminderResponseEntry(entry as ReminderResponseOutboxEntry, userId),
 };
 
@@ -360,6 +405,9 @@ function describeOutboxEntry(entry: OutboxEntry): Record<string, unknown> {
     nextRetryAt: entry.nextRetryAt ? new Date(entry.nextRetryAt).toISOString() : null,
     lastError: entry.lastError ?? null,
   };
+  if (entry.kind === 'chat.delete') {
+    return { ...base, table: 'messages', operation: 'delete', messageId: entry.payload.messageId };
+  }
   if (entry.kind === 'chat.upsert') {
     return { ...base, table: 'messages', operation: 'upsert', messageId: entry.payload.message.id };
   }
@@ -405,14 +453,15 @@ interface OutboxState {
   clearSucceeded: () => void;
 }
 
-async function discardVerifiedOrphanMoodEntries(userId: string, active: () => boolean): Promise<void> {
-  const entries = useOutboxStore.getState().entries;
+async function discardVerifiedOrphanMoodEntries(userId: string, isCurrent: ScopeGuard): Promise<void> {
+  const entries = useOutboxStore.getState().entries.filter(item => !item.ownerId || item.ownerId === userId);
   const moodIds = entries
     .filter((entry): entry is MoodOutboxEntry => entry.kind === 'mood.upsert')
     .map((entry) => entry.payload.messageId);
   if (moodIds.length === 0) return;
 
   const { useChatStore } = await import('./useChatStore');
+  if (!isCurrent()) return;
   const chatState = useChatStore.getState();
   const localIds = new Set(collectUniqueMessages(chatState.messages, chatState.dateCache).map((message) => message.id));
   entries
@@ -425,77 +474,35 @@ async function discardVerifiedOrphanMoodEntries(userId: string, active: () => bo
 
   const orphanMessageIds = Array.from(orphanIds);
   const { useMoodStore } = await import('./useMoodStore');
-  if (!active()) return;
+  if (!isCurrent()) return;
   useMoodStore.getState().removeMoodRecords(orphanMessageIds);
   useOutboxStore.getState().discardMoodEntries(orphanMessageIds);
   logDiagnostic('warn', 'outbox.mood_orphans.discarded', { userId, messageIds: orphanMessageIds });
 }
 
-type IsActive = () => boolean;
-
-function pendingEntries() {
-  const now = Date.now();
-  return useOutboxStore.getState().entries.filter(entry =>
-    entry.status === 'pending' || (entry.status === 'cooldown' && (entry.nextRetryAt ?? 0) <= now));
-}
-
-function resumeEntry(entry: OutboxEntry) {
-  if (entry.status !== 'cooldown') return;
-  useOutboxStore.setState(state => ({
-    entries: state.entries.map(item => item.id === entry.id
-      ? { ...item, status: 'pending' as const, nextRetryAt: undefined }
-      : item),
-  }));
-}
-
-async function markEntryFailed(entry: OutboxEntry, error: unknown, active: IsActive) {
-  const attempts = entry.attempts + 1;
-  const message = normalizeErrorMessage(error);
-  useOutboxStore.getState().markFailed(entry.id, message, attempts);
-  logDiagnostic('error', 'outbox.entry.failed', { kind: entry.kind, attempts });
-  if (entry.kind === 'chat.upsert') {
-    const status = attempts >= MAX_OUTBOX_ATTEMPTS ? 'failed' : 'pending';
-    await updateChatMessageSyncStatus(active, entry, status, message);
-  }
-}
-
-const runningEntries = new Set<string>();
-
-async function flushEntry(entry: OutboxEntry, userId: string, active: IsActive) {
-  if (runningEntries.has(entry.id)) return;
-  if (!useOutboxStore.getState().entries.includes(entry)) return;
+async function flushEntry(entry: OutboxEntry, userId: string, isCurrent: ScopeGuard): Promise<void> {
   const executor = outboxExecutors[entry.kind];
   if (!executor) {
-    useOutboxStore.getState().markFailed(entry.id, 'Unsupported outbox kind', MAX_OUTBOX_ATTEMPTS);
+    useOutboxStore.getState().markFailed(entry.id, `Unsupported outbox kind: ${entry.kind}`, MAX_OUTBOX_ATTEMPTS);
     return;
   }
 
-  runningEntries.add(entry.id);
   try {
-    resumeEntry(entry);
-    await executor(entry, userId);
-    if (!active()) return;
-    if (entry.kind === 'chat.upsert') await updateChatMessageSyncStatus(active, entry, 'synced');
-    if (active()) useOutboxStore.setState(state => ({ entries: state.entries.filter(item => item.id !== entry.id) }));
+    await executor(entry, userId, isCurrent);
+    if (!isCurrent()) return;
+    if (entry.kind === 'chat.upsert') await updateChatMessageSyncStatus(entry, 'synced', isCurrent);
+    if (!isCurrent()) return;
+    useOutboxStore.setState((state) => ({ entries: state.entries.filter((item) => item.id !== entry.id) }));
   } catch (error) {
-    if (active()) await markEntryFailed(entry, error, active);
-  } finally {
-    runningEntries.delete(entry.id);
-  }
-}
-
-async function flushOutbox(userId?: string) {
-  const owner = userId || (await getSupabaseSession())?.user?.id;
-  if (!owner) return;
-  const current = captureAccountSession(owner);
-  const active = () => current(owner) && (!isMultiAccountIsolationV2Enabled()
-    || readActiveStorageScope().userId === owner);
-  if (!active()) return;
-  await discardVerifiedOrphanMoodEntries(owner, active);
-  if (!active()) return;
-  for (const entry of pendingEntries()) {
-    if (!active()) return;
-    await flushEntry(entry, owner, active);
+    if (!isCurrent()) return;
+    if (error instanceof MessageNotLoaded) return;
+    const nextAttempts = entry.attempts + 1;
+    const nextError = normalizeErrorMessage(error);
+    useOutboxStore.getState().markFailed(entry.id, nextError, nextAttempts);
+    logDiagnostic('error', 'outbox.entry.failed', { entry: describeOutboxEntry(entry), userId, error });
+    if (entry.kind === 'chat.upsert') {
+      await updateChatMessageSyncStatus(entry, nextAttempts >= MAX_OUTBOX_ATTEMPTS ? 'failed' : 'pending', isCurrent, nextError);
+    }
   }
 }
 
@@ -504,10 +511,15 @@ export const useOutboxStore = create<OutboxState>()(
     (set, get) => ({
       entries: [],
       enqueue: (entry) => {
+        const key = messageKey(entry);
+        if (key && entry.kind !== 'chat.delete' && isMessagePendingDeletion(key)) return '';
+        const ownerId = readActiveStorageScope().userId ?? undefined;
         const id = uuidv4();
         set((state) => ({
           entries: [
             ...(
+              entry.kind === 'chat.delete' ? state.entries.filter(item => messageKey(item) !== key) :
+              entry.kind === 'chat.upsert' ? state.entries.filter(item => item.kind !== 'chat.upsert' || messageKey(item) !== key) :
               entry.kind === 'preference.upsert'
                 ? state.entries.filter((item) => item.kind !== 'preference.upsert')
                 : entry.kind === 'reminder.response'
@@ -522,6 +534,7 @@ export const useOutboxStore = create<OutboxState>()(
             ),
             {
               ...entry,
+              ownerId,
               id,
               attempts: 0,
               consecutiveFailures: 0,
@@ -571,7 +584,39 @@ export const useOutboxStore = create<OutboxState>()(
       clearSucceeded: () => {
         set((state) => ({ entries: state.entries.filter((entry) => entry.status !== 'failed' && entry.attempts > 0) }));
       },
-      flush: flushOutbox,
+      flush: async (userId) => {
+        const resolvedUserId = userId || (await getSupabaseSession())?.user?.id;
+        if (!resolvedUserId) return;
+        const isCurrent = captureFlushScope(resolvedUserId);
+        const flushKey = `${resolvedUserId}:${getStorageScopeRevision()}`;
+        if (!isCurrent() || activeFlushes.has(flushKey)) return;
+        activeFlushes.add(flushKey);
+        try {
+          await discardVerifiedOrphanMoodEntries(resolvedUserId, isCurrent);
+          if (!isCurrent()) return;
+          const now = Date.now();
+          const ids = get().entries.filter((entry) => (
+            entry.status === 'pending'
+            || (entry.status === 'cooldown' && (entry.nextRetryAt ?? 0) <= now)
+          )).map((entry) => entry.id);
+          // A delete may supersede the in-flight upsert while this flush is running.
+          const scheduled = new Set(ids);
+          for (const id of ids) {
+            if (!isCurrent()) return;
+            const entry = get().entries.find((item) => item.id === id);
+            if (!entry || (entry.ownerId && entry.ownerId !== resolvedUserId)) continue;
+            await flushEntry(entry, resolvedUserId, () => isCurrent() && get().entries.some(item => item.id === id));
+            if (!isCurrent()) return;
+            for (const item of get().entries) {
+              if (item.kind !== 'chat.delete' || item.status !== 'pending' || scheduled.has(item.id)) continue;
+              scheduled.add(item.id);
+              ids.push(item.id);
+            }
+          }
+        } finally {
+          activeFlushes.delete(flushKey);
+        }
+      },
       retryNow: async (userId) => {
         logDiagnostic('info', 'outbox.retry_now.clicked', {
           userId: userId ?? null,
@@ -639,10 +684,11 @@ export function resetOutboxExecutorsForTests(): void {
   outboxExecutors['report.upsert'] = (entry, userId) => executeReportEntry(entry as ReportOutboxEntry, userId);
   outboxExecutors['annotation.insert'] = (entry, userId) => executeAnnotationEntry(entry as AnnotationOutboxEntry, userId);
   outboxExecutors['annotation.outcome'] = (entry, userId) => executeAnnotationOutcomeEntry(entry as AnnotationOutcomeOutboxEntry, userId);
-  outboxExecutors['chat.upsert'] = (entry, userId) => executeChatEntry(entry as ChatOutboxEntry, userId);
-  outboxExecutors['todo.delete'] = (entry, userId) => executeTodoDeleteEntry(entry as TodoDeleteOutboxEntry, userId);
+  outboxExecutors['chat.delete'] = deleteChatEntry;
+  outboxExecutors['chat.upsert'] = (entry, userId, isCurrent) => executeChatEntry(entry as ChatOutboxEntry, userId, isCurrent);
+  outboxExecutors['todo.delete'] = (entry, userId, isCurrent) => executeTodoDeleteEntry(entry as TodoDeleteOutboxEntry, userId, isCurrent);
   outboxExecutors['plant.directionOrder'] = (entry, userId) => executePlantDirectionEntry(entry as PlantDirectionOutboxEntry, userId);
-  outboxExecutors['image.reupload'] = (entry, userId) => executeImageReuploadEntry(entry as ImageReuploadOutboxEntry, userId);
-  outboxExecutors['preference.upsert'] = (entry, userId) => executePreferenceUpsertEntry(entry as PreferenceUpsertOutboxEntry, userId);
+  outboxExecutors['image.reupload'] = (entry, userId, isCurrent) => executeImageReuploadEntry(entry as ImageReuploadOutboxEntry, userId, isCurrent);
+  outboxExecutors['preference.upsert'] = (entry, userId, isCurrent) => executePreferenceUpsertEntry(entry as PreferenceUpsertOutboxEntry, userId, isCurrent);
   outboxExecutors['reminder.response'] = (entry, userId) => executeReminderResponseEntry(entry as ReminderResponseOutboxEntry, userId);
 }

@@ -3,14 +3,6 @@ import Foundation
 import Capacitor
 import StoreKit
 
-// Register before Capacitor generates its JS plugin headers.
-final class SeedayBridgeViewController: CAPBridgeViewController {
-    override func capacitorDidLoad() {
-        super.capacitorDidLoad()
-        bridge?.registerPluginInstance(SeedayIAPPlugin())
-    }
-}
-
 @objc(SeedayIAP)
 public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "SeedayIAP"
@@ -124,11 +116,11 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
     private static func pendingAndCurrent(_ token: UUID) async -> [Transaction] {
         var result = [UInt64: Transaction]()
         for await item in Transaction.unfinished {
-            guard case .verified(let tx) = item, tx.appAccountToken == token else { continue }
+            guard case .verified(let tx) = item, tx.appAccountToken == token || tx.appAccountToken == nil else { continue }
             result[tx.id] = tx
         }
         for await item in Transaction.currentEntitlements {
-            guard case .verified(let tx) = item, tx.appAccountToken == token else { continue }
+            guard case .verified(let tx) = item, tx.appAccountToken == token || tx.appAccountToken == nil else { continue }
             result[tx.id] = tx
         }
         return result.values.sorted { $0.purchaseDate < $1.purchaseDate }
@@ -144,7 +136,7 @@ public class SeedayIAPPlugin: CAPPlugin, CAPBridgedPlugin {
         Task {
             for await item in Transaction.unfinished {
                 guard case .verified(let tx) = item, tx.id == id else { continue }
-                guard tx.appAccountToken == token else { call.reject("iap_account_mismatch"); return }
+                guard tx.appAccountToken == token || tx.appAccountToken == nil else { call.reject("iap_account_mismatch"); return }
                 await tx.finish()
                 break
             }

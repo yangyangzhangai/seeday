@@ -2,67 +2,50 @@ import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { supabase } from '../api/supabase';
 
-const OAUTH_CALLBACK_PATHS = new Set(['/auth/callback', '/login-callback', '/callback']);
-
+const DEFAULT_CALLBACK = 'com.seeday.app://auth/callback';
 let initialized = false;
+let exchanging = false;
 
-function parseHashParams(hash: string): URLSearchParams {
-  const normalized = hash.startsWith('#') ? hash.slice(1) : hash;
-  return new URLSearchParams(normalized);
+export function getNativeAuthRedirectUrl(): string {
+  const configured = import.meta.env.VITE_IOS_OAUTH_REDIRECT_URL?.trim();
+  if (!configured) return DEFAULT_CALLBACK;
+  try {
+    return new URL(configured).href;
+  } catch {
+    return DEFAULT_CALLBACK;
+  }
 }
 
-function isSupportedOAuthCallbackUrl(parsed: URL): boolean {
-  const normalizedPath = parsed.pathname.replace(/\/+$/, '') || '/';
-  if (OAUTH_CALLBACK_PATHS.has(normalizedPath)) return true;
-  if (parsed.hostname === 'auth' && normalizedPath === '/callback') return true;
-  if (parsed.hostname === 'login-callback' && (normalizedPath === '/' || normalizedPath === '/callback')) return true;
-  return false;
-}
-
-async function handleOAuthCallbackUrl(rawUrl: string): Promise<void> {
+export async function handleOAuthCallbackUrl(rawUrl: string): Promise<void> {
+  if (exchanging) return;
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
     return;
   }
-
-  if (!isSupportedOAuthCallbackUrl(parsed)) return;
+  const expected = new URL(getNativeAuthRedirectUrl());
+  const path = (value: URL) => value.pathname.replace(/\/+$/, '') || '/';
+  if (parsed.protocol !== expected.protocol || parsed.host !== expected.host
+    || path(parsed) !== path(expected) || parsed.username || parsed.password) return;
 
   const code = parsed.searchParams.get('code');
-  if (code) {
+  if (!code) return;
+  exchanging = true;
+  try {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error && import.meta.env.DEV) {
-      console.warn('[mobileAuthBridge] exchangeCodeForSession failed', error);
-    }
-    return;
-  }
-
-  const hashParams = parseHashParams(parsed.hash);
-  const accessToken = hashParams.get('access_token');
-  const refreshToken = hashParams.get('refresh_token');
-  if (!accessToken || !refreshToken) return;
-
-  const { error } = await supabase.auth.setSession({
-    access_token: accessToken,
-    refresh_token: refreshToken,
-  });
-
-  if (error && import.meta.env.DEV) {
-    console.warn('[mobileAuthBridge] setSession failed', error);
+    if (error && import.meta.env.DEV) console.warn('[mobileAuthBridge] PKCE exchange rejected');
+  } finally {
+    exchanging = false;
   }
 }
 
 export async function setupMobileAuthBridge(): Promise<void> {
   if (initialized || !Capacitor.isNativePlatform()) return;
   initialized = true;
-
-  const launch = await App.getLaunchUrl();
-  if (launch?.url) {
-    await handleOAuthCallbackUrl(launch.url);
-  }
-
   await App.addListener('appUrlOpen', ({ url }) => {
     void handleOAuthCallbackUrl(url);
   });
+  const launch = await App.getLaunchUrl();
+  if (launch?.url) await handleOAuthCallbackUrl(launch.url);
 }

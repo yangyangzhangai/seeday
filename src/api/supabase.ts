@@ -59,6 +59,20 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: false,
+    flowType: Capacitor.isNativePlatform() ? 'pkce' : 'implicit',
     lock: Capacitor.isNativePlatform() ? nativeAuthLock : undefined,
   },
 });
+
+// Recovery must never sign the main App session in or overwrite an OAuth PKCE verifier.
+export function createRecoveryAuth() {
+  return createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: {
+      storageKey: 'seeday-recovery-volatile',
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      flowType: 'implicit',
+    },
+  }).auth;
+}

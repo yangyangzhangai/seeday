@@ -1,5 +1,13 @@
 <!-- DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> api/README.md -> docs/AI_USAGE_INVENTORY.md -->
 
+2026-12-16 · Plant generation sends an explicit `allowAi` flag. False limits generation to the non-AI path, including while local withdrawal is pending. True still requires server consent. AI responses are checked again against the login revision and consent before returning to callers. Ingestion uses session headers bound to the initiating account.
+
+2026-12-11: Account deletion uses the account and storage-scope revision captured at confirmation. The client verifies both around the auth-header lookup and sends an authenticated account assertion. Annotation requests omit the previous optional body user ID.
+
+2026-12-10: Consent-gated AI POSTs recheck the initiating account, storage-scope revision and consent after retrieving the session. The subscription client recognizes `409 iap_account_mismatch` so the IAP adapter can check the next StoreKit restore candidate.
+
+2026-12-04: IAP activation and restore carry the originating account into the auth-header lookup. The current input-telemetry request sends numeric length and classification metadata without raw input or extracted mood text. The endpoint requires `metricsOptIn: true` and reads numeric length only.
+
 2026-12-03: IAP activate/restore can return 409 for an account mismatch or 503 when ownership cannot be checked.
 
 # Frontend API Module
@@ -9,7 +17,7 @@ The Apple V2 query branches are server-to-server only. Client purchases still us
 ## Entry
 
 - `src/api/client.ts`: frontend API request facade
-- `src/api/supabase.ts`: Supabase browser client
+- `src/api/supabase.ts`: Supabase browser client and isolated, nonpersistent recovery client
 - `src/api/reminderResponses.ts`: authenticated Supabase CRUD mapper for reminder receipts
 
 ## Public Interface
@@ -37,7 +45,7 @@ The Apple V2 query branches are server-to-server only. Client purchases still us
 - `upsertReminderResponse()` / `fetchReminderResponses()` (idempotent current-day cross-device reminder receipts)
 
 All AI-facing requests must route through `/api/*` serverless handlers.
-Pure AI calls also pass through one client-side consent gate: the signed-in account must have the current consent version granted, otherwise the client emits the global consent-review event and raises `ApiClientError(code='ai_consent_required')`. The server independently verifies the same database record; client state is never the sole authorization evidence.
+Pure AI calls also pass through one client-side consent gate: the signed-in account must have the current consent version granted, otherwise the client leaves the dialog closed and raises `ApiClientError(code='ai_consent_required')`. The server independently verifies the same database record; client state is never the sole authorization evidence.
 Reminder receipts use the authenticated Supabase client directly; RLS restricts rows to `auth.uid() = user_id`.
 
 ## Upstream Dependencies

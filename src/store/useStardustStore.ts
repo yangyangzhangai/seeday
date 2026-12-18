@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
+import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { v4 as uuidv4 } from 'uuid';
@@ -83,6 +84,7 @@ export const useStardustStore = create<StardustStore>()(
        * Local-First策略：先写入本地，再异步同步到云端
        */
       createStardust: async (request: CreateStardustRequest) => {
+        const current = captureStorageGuard();
         const { messageId, message, userRawContent, emojiChar, alienName } = request;
 
         // 检查是否已存在
@@ -96,6 +98,7 @@ export const useStardustStore = create<StardustStore>()(
           const finalEmoji = emojiChar || extractEmojiFromAnnotation(message) || DEFAULT_EMOJI;
 
           const session = await getSupabaseSession();
+          if (!current(session?.user.id)) return null;
           const userId = session?.user?.id ?? '';
 
           // 创建珍藏对象
@@ -142,6 +145,7 @@ export const useStardustStore = create<StardustStore>()(
                 throw error;
               }
 
+              if (!current()) return null;
               // 同步成功，更新状态
               set((state) => ({
                 memories: state.memories.map((m) =>
@@ -158,8 +162,9 @@ export const useStardustStore = create<StardustStore>()(
             }
           }
 
-          return stardust;
+          return current() ? stardust : null;
         } catch (error) {
+          if (!current()) return null;
           if (import.meta.env.DEV) {
             console.error('[Stardust] 创建珍藏失败:', error);
           }
@@ -175,6 +180,7 @@ export const useStardustStore = create<StardustStore>()(
        * 更新Emoji（用于竞态场景兜底或重试）
        */
       updateEmoji: async (id: string, emojiChar: string) => {
+        const current = captureStorageGuard();
         set((state) => ({
           memories: state.memories.map((m) =>
             m.id === id ? { ...m, emojiChar, syncStatus: 'pending_sync' as SyncStatus } : m
@@ -183,13 +189,15 @@ export const useStardustStore = create<StardustStore>()(
 
         // 同步到服务器
         const session = await getSupabaseSession();
+        if (!current(session?.user.id)) return;
         if (session) {
           try {
-            await supabase
+            const { error } = await supabase
               .from('stardust_memories')
               .update({ emoji_char: emojiChar })
               .eq('id', id)
               .eq('user_id', session.user.id);
+            if (!current() || error) return;
 
             set((state) => ({
               memories: state.memories.map((m) =>
@@ -208,6 +216,7 @@ export const useStardustStore = create<StardustStore>()(
        * 删除珍藏
        */
       deleteStardust: async (id: string) => {
+        const current = captureStorageGuard();
         set((state) => ({
           memories: state.memories.filter((m) => m.id !== id),
           memoryIdByMessageId: buildMemoryIdByMessageId(
@@ -217,6 +226,7 @@ export const useStardustStore = create<StardustStore>()(
 
         // 同步删除到服务器
         const session = await getSupabaseSession();
+        if (!current(session?.user.id)) return;
         if (session) {
           try {
             await supabase
@@ -259,19 +269,24 @@ export const useStardustStore = create<StardustStore>()(
        * 在网络恢复或应用启动时调用
        */
       syncPendingStardusts: async () => {
+        const current = captureStorageGuard();
         const pending = get().memories.filter((m) => m.syncStatus === 'pending_sync');
         if (pending.length === 0) return;
 
         const session = await getSupabaseSession();
+        if (!current(session?.user.id)) return;
         if (!session) return;
 
         for (const stardust of pending) {
+          if (!current()) return;
+          if (stardust.userId && stardust.userId !== session.user.id) continue;
           try {
             const { error } = await supabase.from('stardust_memories').upsert([{
               ...toDbStardustForUser(stardust, session.user.id),
             }], {
               onConflict: 'id',
             });
+            if (!current()) return;
 
             if (!error) {
               set((state) => ({
@@ -316,7 +331,9 @@ export const useStardustStore = create<StardustStore>()(
        * 注意：调用前应先执行 syncPendingStardusts，确保本地 pending 已推送
        */
       fetchStardusts: async () => {
+        const stillCurrent = captureStorageGuard();
         const session = await getSupabaseSession();
+        if (!stillCurrent(session?.user.id)) return;
         if (!session) return;
 
         const { data, error } = await supabase
@@ -325,6 +342,7 @@ export const useStardustStore = create<StardustStore>()(
           .eq('user_id', session.user.id)
           .order('created_at', { ascending: false });
 
+        if (!stillCurrent()) return;
         if (error) {
           if (import.meta.env.DEV) {
             console.error('[Stardust] 拉取珍藏失败:', error);
