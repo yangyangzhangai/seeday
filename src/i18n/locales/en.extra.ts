@@ -270,6 +270,7 @@ export const enExtra = {
     profile_user_profile_reminder_grant_permission: 'Grant notification permission',
     profile_user_profile_reminder_today_count: "Today's reminders",
     // ── Telemetry Center ──
+    ...(import.meta.env.MODE !== 'ios' ? {
     telemetry_hub_title: 'Telemetry Center',
     telemetry_hub_desc: 'Unified entry for instrumentation dashboards. Choose a business module to inspect detailed metrics, event semantics, and operational decision hints.',
     telemetry_hub_open_dashboard: 'Open Dashboard',
@@ -311,9 +312,6 @@ export const enExtra = {
     telemetry_live_desc: 'Module dashboard for classification, correction, and plant fallback events from Supabase. Diary sticker operations and AI annotation telemetry are merged from',
     telemetry_live_load_failed: 'Failed to load live input telemetry.',
     telemetry_live_loading: 'Loading telemetry dashboard...',
-    telemetry_live_admin_hint: 'Current client metadata does not look like an admin account. If this page returns 403 in production, add your email to',
-    telemetry_live_admin_hint_suffix: 'or set an admin role in Supabase Auth metadata.',
-    telemetry_live_error_hint: 'This page needs the new Supabase table plus server env vars like',
     telemetry_live_summary_classifications: 'Classifications',
     telemetry_live_summary_corrections: 'Corrections',
     telemetry_live_summary_correction_rate: 'Correction Rate',
@@ -569,6 +567,7 @@ export const enExtra = {
     ua_field_last_active: 'Last Active',
     ua_field_never: 'Never',
     ua_field_plan_unknown: 'plan unknown',
+    } : {}),
 
     // Help & Support
     // Delete account

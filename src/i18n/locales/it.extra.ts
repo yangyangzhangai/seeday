@@ -271,6 +271,7 @@ export const itExtra = {
     profile_user_profile_reminder_grant_permission: 'Abilita il permesso notifiche',
     profile_user_profile_reminder_today_count: 'Promemoria di oggi',
     // ── Centro Telemetry ──
+    ...(import.meta.env.MODE !== 'ios' ? {
     telemetry_hub_title: 'Centro Telemetry',
     telemetry_hub_desc: 'Ingresso unificato per le dashboard di telemetry. Scegli un modulo business per vedere metriche, semantica eventi e suggerimenti operativi.',
     telemetry_hub_open_dashboard: 'Apri Dashboard',
@@ -312,9 +313,6 @@ export const itExtra = {
     telemetry_live_desc: 'Dashboard modulo per eventi di classificazione, correzione e fallback pianta da Supabase. Le operazioni sticker diario e la telemetry AI annotation sono unite da',
     telemetry_live_load_failed: 'Caricamento live input telemetry non riuscito.',
     telemetry_live_loading: 'Caricamento dashboard telemetry...',
-    telemetry_live_admin_hint: 'I metadata client non sembrano di un account admin. Se in produzione la pagina ritorna 403, aggiungi la tua email a',
-    telemetry_live_admin_hint_suffix: 'oppure imposta un ruolo admin nei metadata di Supabase Auth.',
-    telemetry_live_error_hint: 'Questa pagina richiede la nuova tabella Supabase e variabili server come',
     telemetry_live_summary_classifications: 'Classificazioni',
     telemetry_live_summary_corrections: 'Correzioni',
     telemetry_live_summary_correction_rate: 'Tasso Correzione',
@@ -570,6 +568,7 @@ export const itExtra = {
     ua_field_last_active: 'Ultima Attività',
     ua_field_never: 'Mai',
     ua_field_plan_unknown: 'piano sconosciuto',
+    } satisfies import('./en').DashboardStrings : {}),
 
     // Help & Support
     // Delete account

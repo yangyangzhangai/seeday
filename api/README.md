@@ -1,5 +1,7 @@
 <!-- DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/AI_USAGE_INVENTORY.md -> src/api/README.md -->
 
+2026-12-18 · 缺少服务角色配置时，删号保留 HTTP 503，订阅及相关统计查询保留 HTTP 500，统一返回 service_unavailable。服务端仍独立校验看板权限。
+
 2026-12-18 · `POST /plant-generate` requires explicit `allowAi: true`, eligible membership and valid database consent to use AI. A missing or false flag limits generation to the static path. Input metrics require explicit opt-in.
 
 2026-12-11: Annotation derives the owner of caches, state and telemetry from the authenticated, consented account. Delete account accepts an optional `expectedUserId` assertion from current clients and returns `409 delete_account_context_changed` before deletion when it differs from the authenticated user. The authenticated identity remains the source of the deletion target. Older clients that omit the assertion retain the existing contract.

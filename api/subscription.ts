@@ -404,7 +404,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
   if (!auth.adminClient) {
-    jsonError(res, 500, 'Missing SUPABASE_SERVICE_ROLE_KEY');
+    jsonError(res, 500, 'service_unavailable');
     return;
   }
 

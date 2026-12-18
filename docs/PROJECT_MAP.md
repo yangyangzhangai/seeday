@@ -112,7 +112,7 @@ src/
 
 ### ??????????
 
-- `src/features/telemetry`
+- `src/features/telemetry` 的后台仅在 Web 构建（dist）注册 #/telemetry 及子路由。iOS（dist-ios）保留输入统计、反馈与事件写入。原生核验见 `scripts/check-ios-native.py`。
 - `src/i18n/`
 ## 7. 文档状态说明
 

@@ -273,6 +273,7 @@ export const zhExtra = {
     profile_user_profile_reminder_grant_permission: '去开启通知权限',
     profile_user_profile_reminder_today_count: '今日提醒',
     // ── Telemetry 看板 ──
+    ...(import.meta.env.MODE !== 'ios' ? {
     telemetry_hub_title: 'Telemetry 中心',
     telemetry_hub_desc: '埋点看板统一入口。选择业务模块后可查看关键指标、事件语义与运营决策提示。',
     telemetry_hub_open_dashboard: '打开看板',
@@ -314,9 +315,6 @@ export const zhExtra = {
     telemetry_live_desc: '分类、纠错与植物素材兜底事件看板。日记贴纸与 AI 批注埋点已合并自',
     telemetry_live_load_failed: '实时输入看板加载失败。',
     telemetry_live_loading: '正在加载看板...',
-    telemetry_live_admin_hint: '当前客户端元数据看起来不是管理员账号。如果线上返回 403，请把邮箱加入',
-    telemetry_live_admin_hint_suffix: '或在 Supabase Auth metadata 中设置 admin 角色。',
-    telemetry_live_error_hint: '该页面需要新建的 Supabase 表及服务端环境变量，例如',
     telemetry_live_summary_classifications: '分类次数',
     telemetry_live_summary_corrections: '纠错次数',
     telemetry_live_summary_correction_rate: '纠错率',
@@ -572,6 +570,7 @@ export const zhExtra = {
     ua_field_last_active: '最后活跃',
     ua_field_never: '从未活跃',
     ua_field_plan_unknown: '套餐未知',
+    } satisfies import('./en').DashboardStrings : {}),
 
     // Help & Support
     // Delete account

@@ -1,4 +1,6 @@
 // DOC-DEPS: LLM.md -> docs/SEEDAY_DEV_SPEC.md -> docs/CURRENT_TASK.md
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadEnv } from 'vite';
 
@@ -53,3 +55,20 @@ const buildEnv = {
 
 runStep(['run', 'build', '--', '--mode', 'ios'], 'Vite build', buildEnv);
 runStep(['exec', '--', 'cap', 'copy', 'ios'], 'Capacitor copy', buildEnv);
+
+// Validate the actual assets embedded by Capacitor, including lazy chunks.
+const publicDir = 'ios/App/App/public';
+const bundle = readdirSync(publicDir, { recursive: true })
+  .filter(file => file.endsWith('.js'))
+  .map(file => readFileSync(join(publicDir, file), 'utf8')).join('\n');
+const excluded = ['telemetry/live-input', 'telemetry/feedback', 'telemetry/user-analytics',
+  'telemetry/profile-settings', 'telemetry/ai-annotation', 'telemetry/todo-decompose', 'telemetry_hub_title',
+  'ua_title', 'module=feedback', 'SUPABASE_SERVICE_ROLE_KEY', 'LIVE_INPUT_ADMIN_EMAILS', 'DEEPSEEK_API_KEY'];
+const required = ['/live-input-telemetry', 'metricsOptIn', 'telemetry_events', 'user_feedback'];
+for (const key of excluded) {
+  if (bundle.includes(key)) throw new Error('Unexpected iOS admin or server marker: ' + key);
+}
+for (const key of required) {
+  if (!bundle.includes(key)) throw new Error('Missing iOS reporting marker: ' + key);
+}
+console.info('[build:ios] Dashboard exclusion and reporting markers verified.');

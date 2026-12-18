@@ -25,7 +25,7 @@
   - The current profile links to memory via `UserProfileSection`. The standalone `UserProfileInsightsCard` is absent from the profile tree.
   - Plant direction customization: 5-slot mapping of activity categories to plant root positions
   - The Free card opens `/upgrade`. On iOS, Settings offers restore and Apple subscription management even for Plus users. Deletion also links to management.
-  - Account controls: help, privacy, AI data/consent status and withdrawal, about, logout, admin-only telemetry link
+  - Account controls: help, privacy, AI data/consent status and withdrawal, about, logout, Web-only telemetry link for administrators (#/telemetry). The iOS build excludes the dashboards and keeps the original feedback and reporting paths
   - Account deletion: explicit confirmation; Apple-linked iOS accounts reauthorize natively before server-side Apple revoke and fail-closed data deletion
   - Password change verifies the existing email-password credential before updating to the new password; password setup for accounts without an email identity keeps the existing set-password flow.
 

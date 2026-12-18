@@ -100,7 +100,7 @@ export async function handleProfileSettingsTelemetryDashboard(
   }
 
   if (!auth.adminClient) {
-    jsonError(res, 500, 'Missing SUPABASE_SERVICE_ROLE_KEY');
+    jsonError(res, 500, 'service_unavailable');
     return;
   }
 

@@ -30,7 +30,7 @@ export const SettingsList: React.FC<Props> = ({ plain = false }) => {
   const [isDeleteOpen, setIsDeleteOpen] = React.useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = React.useState(false);
   const [isAiConsentOpen, setIsAiConsentOpen] = React.useState(false);
-  const canSeeTelemetry = isTelemetryAdmin(user);
+  const canSeeTelemetry = import.meta.env.MODE !== 'ios' && isTelemetryAdmin(user);
 
   const hasEmailIdentity = Array.isArray(user?.identities)
     && user.identities.some((id: { provider: string }) => id.provider === 'email');

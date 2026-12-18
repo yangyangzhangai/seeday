@@ -655,5 +655,6 @@ const enCore = {
 import { enExtra } from './en.extra';
 const en = { ...enCore, ...enExtra } as const;
 // Key-set type: zh.ts must have the same keys, but values can be any string
-export type TranslationKeys = Record<keyof typeof en, string>;
+export type TranslationKeys = { [K in keyof typeof en]: string };
+export type DashboardStrings = Record<Extract<keyof typeof en, `telemetry_${string}` | `ua_${string}`>, string>;
 export default en;

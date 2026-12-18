@@ -1,5 +1,9 @@
 # CURRENT TASK (Session Resume Anchor)
 
+2026-12-18 · 应用隐私清单已填 14 类，按[申报对照表](SEEDAY_A_CODE_AUDIT.md)复核最终归档、服务商留存和 ASC。保留 Capacitor 架构，核心框架两处方法替换仍需处理。
+
+2026-12-18 · 管理页面限定到 Web。iOS 构建复制 dist-ios 并检查后台入口和上报标记。锁定的 Capacitor 7.6.9 真机框架命中两处系统内部选择器，需原生替换及签名包复验。隐私清单和 ASC 仍待核对，见 [A01、A02、A07](SEEDAY_A_CODE_AUDIT.md)。
+
 2026-12-18 · 合并 A 的送审分支 `19d6e66` 与 main `6255e2d`。已统一账号切换、图片补传、AI 授权和订阅恢复流程。送审前仍需核对 Supabase 迁移与线上环境变量，在 Apple 两个环境投递 V2 测试通知，并用签名包实测购买恢复、原生选图、找回密码和切换账号。见[会员规格](MEMBERSHIP_SPEC.md)和[A 的复验记录](SEEDAY_A_CODE_AUDIT.md)。
 
 2026-12-17 · [326c8ea](https://github.com/yangyangzhangai/seeday/commit/326c8eae514933f9d5db0cfd4001335d120b55e3) 已推送，[GitHub Quality](https://github.com/yangyangzhangai/seeday/actions/runs/50076450680) 与两个 Vercel 项目均报成功。生产、沙盒路径空 POST 各返回 400，普通订阅接口无令牌返回 401。仅证实路由已上线。尚未核实云端变量、Supabase 迁移、Apple 签名投递、真实交易及 iOS 真机。

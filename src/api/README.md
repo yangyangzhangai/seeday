@@ -1,5 +1,7 @@
 <!-- DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> api/README.md -> docs/AI_USAGE_INVENTORY.md -->
 
+2026-12-18 · 管理看板读取仅在 Web 使用。iOS 保留输入统计授权检查和提交、反馈提交与业务事件上报。配置错误返回 service_unavailable，不向用户显示配置名。
+
 2026-12-16 · Plant generation sends an explicit `allowAi` flag. False limits generation to the non-AI path, including while local withdrawal is pending. True still requires server consent. AI responses are checked again against the login revision and consent before returning to callers. Ingestion uses session headers bound to the initiating account.
 
 2026-12-11: Account deletion uses the account and storage-scope revision captured at confirmation. The client verifies both around the auth-header lookup and sends an authenticated account assertion. Annotation requests omit the previous optional body user ID.

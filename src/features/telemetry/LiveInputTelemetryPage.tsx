@@ -9,7 +9,6 @@ import type {
   LiveInputTelemetryRecentEvent,
   LiveInputTelemetrySeriesPoint,
 } from '../../services/input/liveInputTelemetryApi';
-import { isTelemetryAdmin } from './isTelemetryAdmin';
 import { TelemetryPageShell } from './TelemetryPageShell';
 
 function formatPercent(value: number): string {
@@ -191,9 +190,9 @@ export const LiveInputTelemetryPage: React.FC = () => {
         if (!cancelled) {
           setDashboard(next);
         }
-      } catch (fetchError) {
+      } catch {
         if (!cancelled) {
-          setError(fetchError instanceof Error ? fetchError.message : t('telemetry_live_load_failed'));
+          setError(t('telemetry_live_load_failed'));
           setDashboard(null);
         }
       } finally {
@@ -214,7 +213,6 @@ export const LiveInputTelemetryPage: React.FC = () => {
     return null;
   }
 
-  const likelyAdmin = isTelemetryAdmin(user);
   const userPlanBreakdown = dashboard ? getReasonTagCount(dashboard.topReasons, 'user_plan:') : [];
   const classificationPathBreakdown = dashboard ? getReasonTagCount(dashboard.topReasons, 'classification_path:') : [];
   const aiCalledBreakdown = dashboard ? getReasonTagCount(dashboard.topReasons, 'ai_called:') : [];
@@ -248,11 +246,6 @@ export const LiveInputTelemetryPage: React.FC = () => {
             </div>
           </div>
 
-          {!likelyAdmin ? (
-            <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-700">
-              {t('telemetry_live_admin_hint')} <code>LIVE_INPUT_ADMIN_EMAILS</code> {t('telemetry_live_admin_hint_suffix')}
-            </p>
-          ) : null}
         </div>
 
         {isLoading ? (
@@ -264,10 +257,6 @@ export const LiveInputTelemetryPage: React.FC = () => {
         {!isLoading && error ? (
           <div className="bg-white rounded-2xl border border-red-100 shadow-sm p-6">
             <p className="text-sm font-medium text-red-600">{error}</p>
-            <p className="mt-2 text-sm text-gray-500">
-              {t('telemetry_live_error_hint')}{' '}
-              <code>SUPABASE_SERVICE_ROLE_KEY</code> and <code>LIVE_INPUT_ADMIN_EMAILS</code>.
-            </p>
           </div>
         ) : null}
 

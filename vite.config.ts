@@ -30,4 +30,17 @@ const config: UserConfig & Pick<VitestConfig, 'test'> = {
   base: '/',
 };
 
-export default defineConfig(config);
+export default defineConfig(({ mode }) => mode === 'ios' ? {
+  ...config,
+  build: { ...config.build, outDir: 'dist-ios' },
+  plugins: [...(config.plugins ?? []), {
+    name: 'exclude-ios-admin',
+    generateBundle(_, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk') continue;
+        const admin = Object.keys(chunk.modules).find(id => id.includes('/features/telemetry/'));
+        if (admin) this.error('Admin module in iOS bundle: ' + admin);
+      }
+    },
+  }],
+} : config);

@@ -1,5 +1,57 @@
 # Seeday 送审 A 角色源码审核记录
 
+## 2026-12-18 · 合并后复核 A01、A02、A07
+
+**暂缓原生放行。** 基线 main 0067aab。已验证锁定的第三方真机框架和本次重新构建的 Web、iOS 网页资源。还没有本次签名 Archive、设备运行日志或 ASC 隐私报告。
+
+### A01 · 系统方法替换
+
+[SwiftPM 锁文件](../ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved) 指向 [7.6.9 包定义](https://github.com/ionic-team/capacitor-swift-pm/blob/ac5dacb8f1f5abf4b8297b34cfc3860d3f9202df/Package.swift)。从[官方发布页](https://github.com/ionic-team/capacitor-swift-pm/releases/tag/7.6.9)取两份压缩包，SHA-256 均匹配定义。扫描 ios-arm64 真机目录，排除模拟器和调试符号。
+
+| 证据 | 核实结果 |
+| --- | --- |
+| Capacitor.framework/Capacitor | 文件长 838896 字节。命中完整的 _elementDidFocus:userIsInteracting:blurPreviousNode:activityStateChanges:userObject:、handleTapAction: 和 _swizzleKeyboardMethods。另有两类运行时方法替换函数引用。 |
+| Cordova.framework/Cordova | 三个标记均未命中。此项扫描仅覆盖指定标记。 |
+| 键盘 | [加载入口](https://github.com/ionic-team/capacitor/blob/7.6.9/ios/Capacitor/Capacitor/WKWebView%2BCapacitor.m#L12) 触发 [WebKit 方法替换](https://github.com/ionic-team/capacitor/blob/7.6.9/ios/Capacitor/Capacitor/WKWebView%2BCapacitor.swift#L33-L71)。类名按 WK 和 ContentView 拼接，单搜 WKContentView 会漏报。CAPBridgeViewController.swift 创建 WebView 时设置交互标志。 |
+| 状态栏 | [状态栏分类](https://github.com/ionic-team/capacitor/blob/7.6.9/ios/Capacitor/Capacitor/UIStatusBarManager%2BCAPHandleTapAction.m#L7-L34) 在加载时查找和替换系统处理方法。项目未发现依赖 statusTap 的业务监听。 |
+
+[§2.5.1](https://developer.apple.com/app-store/review/guidelines/#software-requirements) 要求使用公开 API。风险在于系统内部目标方法，不能把所有动态选择器一律视为违规。仅移除键盘插件、关闭自动聚焦、改 npm 缓存或删除字符串都不能消除 SwiftPM 核心二进制中的行为。抽查 [9.2.0 键盘实现](https://github.com/ionic-team/capacitor/blob/9.2.0/ios/Sources/Capacitor/WKWebView%2BCapacitor.swift) 和 [状态栏实现](https://github.com/ionic-team/capacitor/blob/9.2.0/ios/Sources/CapacitorObjCShims/UIStatusBarManager%2BCAPHandleTapAction.m) 仍有相同目标。
+
+建议 A 先选经复核移除两处替换的官方框架。如需自维护源码版，应在受版本控制的依赖中移除两个加载入口和键盘替换实现，清理控制器对该标志的依赖。保留用户点击触发的输入聚焦与 UIKit 键盘通知，状态栏按需使用 [scrollsToTop](https://developer.apple.com/documentation/uikit/uiscrollview/scrollstotop)。核查所有插件统一解析至同一框架，干净构建后复测输入、键盘收起、滚动、登录和购买。
+
+复验命令为 `python3 scripts/check-ios-native.py /path/to/Seeday.xcarchive`。也支持未加密 IPA 和 XCFramework ZIP。退出码 1 表示需复查，2 表示缺少可检查文件或参数无效。退出码 0 仅表示这三个标记未命中。仍需核对其他 Framework、签名和 Apple 上传校验。
+
+### A02 · 管理功能
+
+[§2.5.19](https://developer.apple.com/app-store/review/guidelines/#software-requirements) 针对隐藏、休眠或未记录的功能。原网页入口按受信任角色显示，不能据此认定违规。当前将后台留在 Web 的 #/telemetry。核验 Web 包保留总览和 6 个子页，iOS 构建及复制目录没有管理路由、管理模块和反馈看板查询。保留用户反馈、输入统计选择和业务事件写入。登录后实际写入、权限拒绝及管理员读取需在测试环境用两种角色联调。
+
+### A07 · 2026-12-18 应用隐私清单与 App Store Connect 对照
+
+[应用隐私清单](../ios/App/App/PrivacyInfo.xcprivacy) 已列入 Xcode Resources。以下 14 类均可与账号关联，按当前应用代码未用于跨公司广告追踪或向数据经纪商共享。用户主动关闭输入统计后仍有独立的业务事件。清单仅声明既有行为，没有开启新权限或新增数据上报。
+
+| Apple 类型 | 用途 | 代码依据和判断 |
+| --- | --- | --- |
+| 姓名 Name | 应用功能、产品个性化 | [报告昵称](../src/store/reportActions.ts)和个人资料显示名。 |
+| 电子邮件地址 Email Address | 应用功能、分析 | 登录、支持联系及[后台按邮箱查账号使用情况](../src/server/user-analytics-handler.ts)。 |
+| 用户 ID User ID | 应用功能、产品个性化、分析 | 账号隔离、个人画像和活动统计使用用户标识。 |
+| 大致位置 Coarse Location | 应用功能、产品个性化 | [地区设置](../src/features/profile/components/RegionSettingsPanel.tsx)保存用户手选城市、地区或国家的[地名编码结果](../src/services/location/geocode.ts)，用于天气、节假日和建议。坐标代表所选地区。 |
+| 健康 Health | 应用功能、产品个性化 | [按账号保存的心情标签与笔记](../src/store/useMoodStore.ts)用于情绪回顾和个性化建议。对结构化情绪记录从严申报。 |
+| 健身 Fitness | 应用功能、产品个性化 | [运动类别与活动时长](../src/lib/plantActivityMapper.ts)参与[个性化植物生成](../api/plant-generate.ts)。未发现读取 HealthKit 或运动传感器。 |
+| 照片或视频 Photos or Videos | 应用功能 | [头像](../src/lib/avatarStorage.ts)及[记录图片](../src/hooks/useImageUpload.ts)上传。Apple 合并了照片和视频类别，此处依据为照片。 |
+| 其他用户内容 Other User Content | 应用功能、产品个性化 | [日记、待办及报告同步](../src/store/authDataSyncHelpers.ts)，同意后用于 AI 个性化。日记采用聊天式输入，当前未发现读取用户邮箱内容、短信或通讯录。 |
+| 客户支持 Customer Support | 应用功能 | [反馈和举报](../src/services/feedback/submitFeedback.ts)保存主题、类别、描述、账号和可选联系邮箱。 |
+| 购买历史 Purchase History | 应用功能、分析 | [订阅归属和权益](../scripts/iap_lifecycle.sql)、会员转化与留存分析。Apple 处理付款，未发现应用接收银行卡号。 |
+| 产品交互 Product Interaction | 应用功能、分析 | 登录连续天数、专注次数、[操作事件](../src/services/input/reportTelemetryEvent.ts)及活跃统计。 |
+| 其他使用数据 Other Usage Data | 分析 | [输入统计](../api/live-input-telemetry.ts)在主动开启后保存长度、分类路径与纠正记录。 |
+| 其他诊断数据 Other Diagnostic Data | 应用功能、分析 | [生成失败原因](../src/store/usePlantStore.ts)、资源回退和解析失败用于排错与分析。没有把仅开发模式的请求计时当作生产性能上报。 |
+| 其他数据类型 Other Data Types | 应用功能、产品个性化 | [生活阶段、作息偏好及推断信号](../src/types/userProfile.ts)与[账号画像](../src/store/authProfileCloudStore.ts)，用于提示和建议。 |
+
+**申报边界。** 位置按能定位到用户的实际范围判断。[账号写入](../src/store/authStoreAccountActions.ts)保留地名结果至六位小数。当前界面仅接受地名搜索，未观察到设备定位调用。若历史坐标、第三方日志、地址搜索或新增功能可以按三位小数或更细的经纬度定位用户，须重新判断精确位置。健康和健身两项依据结构化字段，未按自由文本可能包含的所有敏感主题扩展申报。
+
+**归档复验。** 在仓库根目录执行 `python3 scripts/check-ios-privacy.py`，可另传最终 .xcarchive 路径比对主 App 清单。保留 Preferences 的 UserDefaults 理由 CA92.1。已核对 7.6.9 真机 Capacitor 和 Cordova 框架自带清单。A 仍需用 Xcode 生成汇总报告并对照最终包其他 SDK，B 核实 Supabase、Vercel、DeepSeek、Open-Meteo 等实际日志和留存，特别是 IP、设备标识、诊断和用户内容的二次用途。App Store Connect 需覆盖全部适用的合作方行为，并与三语政策一致。修改工程文件不会自动更新问卷。
+
+依据见 Apple [清单填写说明](https://developer.apple.com/documentation/technotes/tn3184-adding-data-collection-details-to-your-privacy-manifest)、[隐私标签定义](https://developer.apple.com/app-store/app-privacy-details/)和 [Capacitor Preferences 说明](https://capacitorjs.com/docs/v7/apis/preferences)。
+
 **2026-12-18 合并说明。** 以下记录保留 A 分支复验时的状态。合并后的 AI 配置见[现行清单](AI_USAGE_INVENTORY.md)，仅使用 DeepSeek。订阅、输入统计和私有图片按 [B 复验](SEEDAY_B_CODE_AUDIT.md) 与[会员规格](MEMBERSHIP_SPEC.md)验证。
 
 **2026-12-16 修复后仍暂缓送审。** 原 45 项专项用例已全部通过，项目 935 项测试通过，本地未签名 Release 未包含源码映射。尚未部署服务端或上传新包。请以文末「本地修复与复验」为当前进度，前面的失败记录及行号保留作修复前证据。

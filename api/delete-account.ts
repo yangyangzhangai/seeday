@@ -37,7 +37,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const { user, adminClient } = auth;
   if (!adminClient) {
-    return jsonError(res, 503, 'SUPABASE_SERVICE_ROLE_KEY is required for account deletion');
+    return jsonError(res, 503, 'service_unavailable');
   }
 
   const body = getRequestBody(req);

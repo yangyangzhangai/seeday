@@ -71,7 +71,7 @@ Seeday 是 AI 陪伴日记 + DeepSeek 单一 AI 服务商 + UGC + 跨境数据�
 | Adding capabilities to your app | https://developer.apple.com/documentation/xcode/adding-capabilities-to-your-app |
 | Supported capabilities (iOS) | https://developer.apple.com/help/account/reference/supported-capabilities-ios |
 | Configuring background execution modes | https://developer.apple.com/documentation/xcode/configuring-background-execution-modes |
-| Capacitor Privacy Manifest（针对你这种 WebView 套壳） | https://capacitorjs.com/docs/v5/ios/privacy-manifest |
+| Capacitor Privacy Manifest（针对你这种 WebView 套壳） | https://capacitorjs.com/docs/v7/ios/privacy-manifest |
 | Fine-tune ATS 公告 | https://developer.apple.com/news/?id=jxky8h89 |
 | Technical Note TN2415（Entitlements 排错） | https://developer.apple.com/library/archive/technotes/tn2415/_index.html |
 | Technical Note TN2407（Code Signing 排错） | https://developer.apple.com/library/archive/technotes/tn2407/_index.html |
@@ -114,7 +114,7 @@ Apple ARG 2.5.1 明文："**Apps may only use public APIs and must run on the cu
 |---|----------|-----------|------|
 | C1 | UIWebView 残留（被拒头号原因 ITMS-90809） | `grep -r "UIWebView" ios/ node_modules/@capacitor*/ios` | 0 命中 |
 | C2 | iAd / 已删 framework | `grep -ri "iAd\|Newsstand\|AddressBook\|MediaPlayer.*MPMoviePlayer" ios/` | 0 命中 |
-| C3 | Objective-C 私有方法名（下划线开头 / Apple 命名空间） | 提交前用 [otool / nm](https://github.com/nst/iOS-Runtime-Headers) 扫描最终 .ipa 二进制（人工，见 §2.1.2） | 无命中 |
+| C3 | 非公开系统 API | 用 [原生检查脚本](../scripts/check-ios-native.py) 复核真机框架和最终 Archive，另查链接库、其他符号及动态加载 | 7.6.9 核心框架命中两处，见 [A01 证据](SEEDAY_A_CODE_AUDIT.md) |
 | C4 | JS 端调用未声明的 Capacitor plugin（动态 require） | `grep -rn "Capacitor.Plugins\[" src/` | 0 动态属性访问，全部静态 import |
 | C5 | Native plugin 来自不可信源 | 检查 `package.json` 中所有 `@capacitor/*` 与 `@capacitor-community/*` 是否官方维护 | 全官方或可信社区 |
 | C6 | Apple 列入"必带 Privacy Manifest"清单的 SDK | 比对 https://developer.apple.com/support/third-party-SDK-requirements 与 `package.json` | 全部对齐 |
@@ -138,7 +138,7 @@ Apple ARG 2.5.1 明文："**Apps may only use public APIs and must run on the cu
 | P1 | App 自身 PrivacyInfo.xcprivacy 存在且加入 target | `ls ios/App/App/PrivacyInfo.xcprivacy` + Xcode Build Phases → Copy Bundle Resources 含此文件 | 是 |
 | P2 | 第三方 SDK 自带 manifest | `find node_modules/@capacitor* node_modules/@supabase* -name "PrivacyInfo.xcprivacy"` | Capacitor / Supabase / 其余必带列表 SDK 全部 hit |
 | P3 | Required Reason API 全部声明 | grep 自己代码用到的 API 是否在 manifest `NSPrivacyAccessedAPITypes` 中（重点：`UserDefaults`、`File Timestamp`、`System Boot Time`、`Disk Space`、`Active Keyboard`） | 全部声明并附 reason code |
-| P4 | manifest 与 App Privacy 问卷一致 | 人工对照 App Store Connect → App Privacy 与 manifest 中 `NSPrivacyCollectedDataTypes` | 字段完全一致 |
+| P4 | 收集数据声明 | 核对应用清单、SDK 合并报告、线上处理和 ASC 问卷各自的覆盖范围 | 应用清单已补齐，仍需按 [A07](SEEDAY_A_CODE_AUDIT.md) 核对发行环境与归档 |
 | P5 | `NSPrivacyTracking = false`（你不做追踪） | 读 manifest | 是 |
 
 ### 2.3 Info.plist 与 Entitlements 审查
@@ -199,7 +199,7 @@ ARG 5.1.1 要求所有 NS*UsageDescription 字符串：
 | # | 检查目标 | 行动 |
 |---|----------|------|
 | W1 | WKWebView（不是 UIWebView） | Capacitor 7 默认 WK，确认无降级配置 |
-| W2 | WebView 不加载第三方 URL | 你的 webDir 是本地 `dist/`，不远程加载 → OK |
+| W2 | WebView 不加载第三方 URL | Capacitor 使用本地 `dist-ios/`，复核最终包的导航与资源加载策略 | 不加载远程可执行代码 |
 | W3 | 不通过 WebView 跳转外站做支付 | ARG 3.1.1，必须走 IAP 或纯外链浏览器 |
 | W4 | 离线可启动 | 断网启动应至少能看登录页或读取本地缓存日记，不出现白屏 |
 | W5 | Capacitor plugin 是官方版本 | 你目前装的：`@capacitor/app/core/haptics/ios/keyboard/local-notifications`、`@capacitor-community/apple-sign-in` → 全部官方 / 可信社区 ✅ |
@@ -281,64 +281,9 @@ ARG 2.5.4：后台模式只能在你确实需要的场景声明（VoIP/audio/loc
 
 ## 4. iOS 工程层必须改的代码（合并自上一轮调研）
 
-### 4.1 新建 `ios/App/App/PrivacyInfo.xcprivacy`（必做）
+### 4.1 复核应用隐私清单
 
-最小可用模板（基于你 Capacitor 7 + Supabase）：
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>NSPrivacyTracking</key><false/>
-  <key>NSPrivacyTrackingDomains</key><array/>
-  <key>NSPrivacyCollectedDataTypes</key>
-  <array>
-    <dict>
-      <key>NSPrivacyCollectedDataType</key><string>NSPrivacyCollectedDataTypeOtherUserContent</string>
-      <key>NSPrivacyCollectedDataTypeLinked</key><true/>
-      <key>NSPrivacyCollectedDataTypeTracking</key><false/>
-      <key>NSPrivacyCollectedDataTypePurposes</key>
-      <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
-    </dict>
-    <dict>
-      <key>NSPrivacyCollectedDataType</key><string>NSPrivacyCollectedDataTypeEmailAddress</string>
-      <key>NSPrivacyCollectedDataTypeLinked</key><true/>
-      <key>NSPrivacyCollectedDataTypeTracking</key><false/>
-      <key>NSPrivacyCollectedDataTypePurposes</key>
-      <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
-    </dict>
-    <dict>
-      <key>NSPrivacyCollectedDataType</key><string>NSPrivacyCollectedDataTypeUserID</string>
-      <key>NSPrivacyCollectedDataTypeLinked</key><true/>
-      <key>NSPrivacyCollectedDataTypeTracking</key><false/>
-      <key>NSPrivacyCollectedDataTypePurposes</key>
-      <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
-    </dict>
-    <dict>
-      <key>NSPrivacyCollectedDataType</key><string>NSPrivacyCollectedDataTypeCrashData</string>
-      <key>NSPrivacyCollectedDataTypeLinked</key><false/>
-      <key>NSPrivacyCollectedDataTypeTracking</key><false/>
-      <key>NSPrivacyCollectedDataTypePurposes</key>
-      <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
-    </dict>
-  </array>
-  <key>NSPrivacyAccessedAPITypes</key>
-  <array>
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryUserDefaults</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key><array><string>CA92.1</string></array>
-    </dict>
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key><array><string>C617.1</string></array>
-    </dict>
-  </array>
-</dict>
-</plist>
-```
-
-⚠️ Xcode 中要把这个文件加进 App target 的 Build Phases → Copy Bundle Resources，否则等于没加。
+现行 [PrivacyInfo.xcprivacy](../ios/App/App/PrivacyInfo.xcprivacy) 已列入 App 资源。按 [A07 的 14 类数据对照表](SEEDAY_A_CODE_AUDIT.md) 核实用途、身份关联、追踪状态及实际合作方处理。用 `python3 scripts/check-ios-privacy.py` 检查项目，传入最终 .xcarchive 路径复核归档。再用 Xcode 导出含第三方 SDK 的完整隐私报告，与 ASC 逐项核对。
 
 ### 4.2 修补 `ios/App/App/Info.plist`
 

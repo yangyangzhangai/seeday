@@ -71,7 +71,7 @@ Capacitor iOS 发布包必须使用：
 npm run build:ios
 ```
 
-该命令从 `.env.ios`（或当前进程的 `VITE_API_BASE` 覆盖）读取绝对生产 API 地址，执行 iOS mode 构建，并自动将 `dist` 复制到 `ios/App/App/public`。不要用普通 `npm run build` 代替 iOS 发布构建。
+该命令从 `.env.ios`（或当前进程的 `VITE_API_BASE` 覆盖）读取绝对生产 API 地址，执行 iOS mode 构建，并自动将 `dist-ios` 复制到 `ios/App/App/public`。普通 `npm run build` 输出独立的 Web 目录 `dist`，仅 Web 管理员使用 `#/telemetry`。两种构建共用 main。
 
 ## 环境变量
 

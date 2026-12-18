@@ -210,32 +210,22 @@ App Store Connect 隐私标签中必须说明：
 
 ## 4.7 🚨 Apple 官方审核指南关键条款（来源：[Apple App Store Review Guidelines](https://developer.apple.com/cn/app-store/review/guidelines/))
 
-### 4.7.1 🔴 Guideline 2.5.1 — 禁止使用私有 API
+### 4.7.1 · WebKit 桥接与公开 API
 
-> **这就是你说的“不能隐藏 API”！**
+Seeday 用 [WKWebView](https://developer.apple.com/documentation/webkit/wkwebview) 装载随包资源，通过 Capacitor 调用原生能力。Apple 提供 [WebKit 消息桥接](https://developer.apple.com/documentation/webkit/wkscriptmessagehandler)，Capacitor 提供 [iOS 送审说明](https://capacitorjs.com/docs/v7/ios/deploying-to-app-store)。
 
-Apple 原文：“App 仅可使用公共 API，并且必须在当前发布的操作系统上运行。”
-
-**对 Capacitor 的影响**：
-- Capacitor 历史上曾因引用非公开的 WKWebView 选择器（如 `applicationNameForUserAgent`）导致拒审
-- **解决方案**：始终使用最新版本的 Capacitor（≥ 6.x），团队已修复已知的私有 API 引用
-- **第三方插件风险**：安装任何 Capacitor 插件前检查其 GitHub Issue 是否有私有 API 拒审报告
-
-```
-AI 规则：
-🔴 禁止在原生代码（Swift/ObjC）中直接调用任何以 _ 开头的 Apple API
-🔴 禁止使用未在 Apple 官方文档中列出的 API
-🔴 安装新的 Capacitor 插件前必须确认其最近更新日期和 App Store 兼容性
-```
+- [审核指南 §4.2](https://developer.apple.com/app-store/review/guidelines/#minimum-functionality) 关注独立实用价值。审核备注应展示实际的日记记录、离线保存、相册选图、提醒和回看流程，并说明如何测试。
+- [§2.5.1](https://developer.apple.com/app-store/review/guidelines/#software-requirements) 与[开发者许可协议](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/) 同样适用于第三方 SDK。动态查找和方法交换需追踪到目标 API，单凭名称前缀、版本号或其他 App 上架记录都无法下结论。
+- 本项目 7.6.9 的两个具体风险和复验步骤见 [A01](SEEDAY_A_CODE_AUDIT.md)。版本升级后重新检查真机框架和最终 Archive。
 
 ### 4.7.2 🔴 Guideline 2.5.2 — App 必须自包含，禁止动态下载代码
 
 Apple 原文：“App 应自包含在自己的套装中，不得下载、安装或执行会引入或更改 App 特性或功能的代码。”
 
 **对 Capacitor 的影响**：
-- Capacitor 将 Web 资源打包在本地（`dist/` → iOS Bundle），符合此规则 ✅
+- Seeday 将 Web 资源打包在本地（`dist-ios/` → iOS Bundle），发布时复核实际加载来源。
 - **但禁止**：从服务器动态下载 JS 代码并执行（如用 `eval()` 运行服务器返回的 JS）
-- **OTA 更新限制**：可以更新 JS/CSS/资产文件，但**不能更改原生代码或核心功能**
+- 不通过远程代码增加或改变功能。功能更新走正常发布流程。
 
 ```
 AI 规则：
@@ -252,19 +242,9 @@ Apple 原文：“请勿在 App 中包含隐藏、休眠或未记录的功能。
 - 每次提交新版本时，必须在审核备注中详细列出所有功能（包括 AI 功能）
 - 不要有“开发员模式”、“调试开关”等生产代码中的隐藏功能
 
-### 4.7.4 🔴 Privacy Manifests（隐私清单，2024 年强制要求）
+### 4.7.4 · 隐私清单
 
-自 2024 年 5 月 1 日起，所有提交的 App **必须包含 `PrivacyInfo.xcprivacy` 文件**。
-
-```
-需要声明的 API 使用理由（与 Seeday 相关）：
-- NSPrivacyAccessedAPICategoryUserDefaults（Zustand persist / @capacitor/preferences 使用）
-- NSPrivacyAccessedAPICategoryFileTimestamp（如果使用文件系统）
-- NSPrivacyAccessedAPICategoryDiskSpace（如果检查磁盘空间）
-
-Capacitor 6.x 已原生支持 Privacy Manifests。
-确保 Xcode 项目中的 PrivacyInfo.xcprivacy 与实际 API 使用一致。
-```
+[Seeday 清单](../ios/App/App/PrivacyInfo.xcprivacy) 声明应用收集数据类型、用途、身份关联、追踪状态及 Preferences 使用 UserDefaults 的理由 CA92.1。按 [A07 对照表](SEEDAY_A_CODE_AUDIT.md) 逐项核验。新增 SDK 或修改数据用途时重新核对。文件时间、磁盘空间等原因仅在实际使用对应受管 API 时添加。
 
 ### 4.7.5 🟡 Guideline 2.1 — 提交审核时必须提供演示账号
 
@@ -307,7 +287,7 @@ Apple 原文：“App 必须能够在仅支持 IPv6 的网络上完全正常地�
 ⬜ 6. AI 功能已在描述和隐私标签中说明
 ⬜ 7. 截图展示 App 实际使用画面（不是启动屏或登录页）
 ⬜ 8. 断网时 App 不白屏，显示缓存数据
-⬜ 9. PrivacyInfo.xcprivacy 已包含在 Xcode 项目中
+⬜ 9. 在最终 Archive 中复核主 App、SDK 隐私清单及 Xcode 汇总报告
 ⬜ 10. 无 console.log 裸露在生产代码中
 ⬜ 11. 使用 Capacitor 6.x 最新版本加构建
 ⬜ 12. 无任何“调试模式”或“开发员模式”开关残留
@@ -499,7 +479,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 const config: CapacitorConfig = {
   appId: 'com.seeday.app',
   appName: 'Seeday',
-  webDir: 'dist',                       // Vite 构建输出目录
+  webDir: 'dist-ios',                       // Vite 构建输出目录
   server: {
     // 开发时可指向 Vite dev server（仅调试用，发布前删除）
     // url: 'http://localhost:5173',
