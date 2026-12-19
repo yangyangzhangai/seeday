@@ -1,5 +1,7 @@
 # CURRENT TASK (Session Resume Anchor)
 
+2026-12-19 · 本地修复白名单内过期旧 IAP 账号被沙盒隔离的问题，内存 SQL 检查 77 项通过。待核对并更新线上 [订阅函数](../scripts/iap_lifecycle.sql)，确认 Vercel 名单并真机复测。若仍提示账号不匹配，检查 StoreKit 账号标识和原始交易归属，见[会员规格](MEMBERSHIP_SPEC.md)。
+
 2026-12-18 · 在 c670508 上整合公开网页和隐私草稿。保留 main 图片引用、输入统计开关、业务事件和授权版本。待核实生产图片桶与权限、三语文案、服务商留存和未登录线上链接。见 [A 复核记录](SEEDAY_A_CODE_AUDIT.md)。
 
 2026-12-18 · 应用隐私清单已填 14 类，按[申报对照表](SEEDAY_A_CODE_AUDIT.md)复核最终归档、服务商留存和 ASC。保留 Capacitor 架构，核心框架两处方法替换仍需处理。

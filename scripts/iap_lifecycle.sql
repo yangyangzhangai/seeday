@@ -96,6 +96,33 @@ end;
 $$;
 revoke all on function public.project_iap_state(uuid,text,jsonb,text) from public, anon, authenticated, service_role;
 
+-- Called after recording the verified event, while the user's Auth row is locked.
+-- Only a live sandbox entitlement can replace an explicitly expired legacy IAP.
+create or replace function public.iap_sandbox_allowed(uid uuid, meta jsonb, testers text[])
+returns boolean language plpgsql security invoker set search_path = '' as $$
+declare
+  expiry text := meta->>'membership_expires_at';
+begin
+  if not coalesce(uid::text=any(testers),false)
+    or meta->>'membership_source'='stripe' or meta->>'membership_environment'='production'
+    or exists(select 1 from public.iap_subscription_owners where environment='production' and user_id=uid)
+    then return false; end if;
+  if meta->>'membership_plan' is distinct from 'plus' or meta->>'membership_environment' is not null
+    then return true; end if;
+  if meta->>'membership_source' is distinct from 'iap' or expiry is null
+    or expiry !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?([Zz]|[+-][0-9]{2}:?[0-9]{2})$'
+    then return false; end if;
+  if expiry::timestamptz > now() then return false; end if;
+  return exists (
+    select 1 from public.iap_latest l join public.iap_subscription_owners o using(environment,original_id)
+    where o.user_id=uid and l.environment='sandbox' and l.expires>now()
+  );
+exception when data_exception then
+  return false;
+end;
+$$;
+revoke all on function public.iap_sandbox_allowed(uuid,jsonb,text[]) from public, anon, authenticated, service_role;
+
 -- The signed appAccountToken permits initial binding before the device confirms the purchase.
 -- A missing token can only use an existing immutable binding. Serialize all writes per account.
 create or replace function public.apply_iap_event(p_event jsonb, p_testers text[] default '{}')
@@ -116,10 +143,7 @@ begin
   if (token is not null and token<>uid) or not public.claim_iap_subscription(env,orig,uid)
     then return '{"result":"conflict"}'; end if;
   outcome := public.record_iap_event(p_event);
-  if env='sandbox' and (not coalesce(uid::text=any(p_testers),false)
-    or exists(select 1 from public.iap_subscription_owners where environment='production' and user_id=uid)
-    or meta->>'membership_source'='stripe' or meta->>'membership_environment'='production'
-    or (meta->>'membership_plan'='plus' and meta->>'membership_environment' is null))
+  if env='sandbox' and not public.iap_sandbox_allowed(uid,meta,p_testers)
     then return '{"result":"isolated"}'; end if;
   if outcome='duplicate' then return '{"result":"duplicate"}'; end if;
   return public.project_iap_state(uid,env,meta,outcome);

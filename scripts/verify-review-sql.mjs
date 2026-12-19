@@ -135,6 +135,7 @@ async function lifecycle() {
     testers.map(id => "'" + id + "'").join(',') + "]::text[])->>'" + field + "'";
   await role('authenticated', user);
   await denied(call(tx));
+  await denied("select public.iap_sandbox_allowed(auth.uid(),'{}','{}')");
   await denied('select * from iap_latest');
   await denied("select record_iap_event('{}')");
   await role('service_role');
@@ -164,6 +165,52 @@ async function lifecycle() {
   await scalar('select count(*)::int from iap_latest', 0);
 }
 
+async function legacySandbox() {
+  const user = '00000000-0000-4000-8000-000000000006';
+  const expired = { membership_plan: 'plus', membership_source: 'iap', membership_expires_at: '2020-05-28T19:40:59.659Z' };
+  const tx = { environment: 'sandbox', original_id: 'legacy', transaction_id: 'new', token: user,
+    product: 'month', type: 'LOOKUP', signed: 1, purchased: 1, expires: '2099-01-01' };
+  await db.query('insert into auth.users(id,raw_app_meta_data) values ($1,$2)', [user, expired]);
+  const lookup = async (event, expected, testers = [user]) => {
+    await role('service_role');
+    const { rows } = await db.query('select apply_iap_event($1,$2) as response', [event, testers]);
+    assert.equal(rows[0].response.result, expected);
+    checks++;
+    await db.exec('reset role');
+  };
+  await lookup({ ...tx, token: null }, 'unbound');
+  await lookup({ ...tx, expires: '2020-06-01T00:00:00Z' }, 'isolated');
+  await lookup({ ...tx, signed: 2, expires: null }, 'isolated');
+  await lookup({ ...tx, signed: 3 }, 'isolated', []);
+  await lookup({ ...tx, token: b }, 'conflict');
+  await checkLegacyProtection(user, expired, tx, lookup);
+  await lookup({ ...tx, signed: 4 }, 'applied');
+  await scalar("select raw_app_meta_data->>'membership_environment' from auth.users where id='" + user + "'", 'sandbox');
+  await scalar("select plan_snapshot from user_account_state where user_id='" + user + "'", 'plus');
+  await db.query('delete from auth.users where id=$1', [user]);
+}
+
+async function checkLegacyProtection(user, expired, tx, lookup) {
+  const protectedPlans = [
+    { membership_source: 'stripe' }, { membership_source: null }, { membership_environment: 'production' },
+    ...[null, 'infinity', '-infinity', 'yesterday', '2020-02-31T00:00:00Z', '2099-01-01T00:00:00Z']
+      .map(membership_expires_at => ({ membership_expires_at })),
+  ];
+  for (const fields of protectedPlans) {
+    const meta = { ...expired, ...fields };
+    await db.query('update auth.users set raw_app_meta_data=$1 where id=$2', [meta, user]);
+    await lookup(tx, 'isolated');
+    const { rows } = await db.query('select raw_app_meta_data from auth.users where id=$1', [user]);
+    assert.deepEqual(rows[0].raw_app_meta_data, meta);
+    checks++;
+  }
+  await db.query('update auth.users set raw_app_meta_data=$1 where id=$2', [expired, user]);
+  await db.exec('begin');
+  await db.query("select claim_iap_subscription('production','production-chain',$1)", [user]);
+  await lookup(tx, 'isolated');
+  await db.exec('rollback');
+}
+
 async function subscriptions() {
   const claim = id => "select claim_iap_subscription('sandbox','order','" + id + "')";
   await role('anon');
@@ -182,7 +229,7 @@ async function subscriptions() {
 }
 
 try {
-  for (const step of [fixtures, install, accounts, photos, feedback, lifecycle, subscriptions]) {
+  for (const step of [fixtures, install, accounts, photos, feedback, lifecycle, legacySandbox, subscriptions]) {
     await step();
     console.log(step.name + ' passed');
   }
