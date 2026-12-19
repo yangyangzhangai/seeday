@@ -10,8 +10,7 @@ export interface AnniversaryDraft {
   createdAt: string;
 }
 
-export const DEFAULT_WAKE_TIME = '07:30';
-export const DEFAULT_SLEEP_TIME = '23:00';
+export { DEFAULT_WAKE_TIME, DEFAULT_SLEEP_TIME } from '../../../lib/time';
 export const DEFAULT_BREAKFAST = '08:00';
 export const DEFAULT_LUNCH = '12:30';
 export const DEFAULT_DINNER = '18:30';

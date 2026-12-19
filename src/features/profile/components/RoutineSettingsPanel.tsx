@@ -3,10 +3,10 @@ import { showSaveSuccess } from '../../../components/feedback/SaveNotice';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, ChevronRight, Clock3, ChevronDown, Bell } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Clock3, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { Capacitor } from '@capacitor/core';
-import { checkNotificationPermission, requestNotificationPermission } from '../../../services/notifications/localNotificationService';
+import { RoutineReminderSettings } from './RoutineReminderSettings';
+import { useNotificationPermissionStore } from '../../../store/useNotificationPermissionStore';
 import { useAuthStore } from '../../../store/useAuthStore';
 import {
   buildRoutineManualPayload,
@@ -23,7 +23,6 @@ import { getScopedClientStorageKey, resolveStorageScopeForUser } from '../../../
 import {
   APP_GREEN_GLASS_TEXT,
   APP_PROFILE_JELLY_BUTTON_STYLE,
-  APP_PROFILE_JELLY_TOGGLE_ON_STYLE,
 } from '../../../lib/modalTheme';
 
 interface Props {
@@ -36,6 +35,7 @@ interface RoutineSnapshot {
   wakeTime: string; sleepTime: string;
   breakfastTime: string; lunchTime: string; dinnerTime: string;
   reminderEnabled?: boolean;
+  weekendRuleEnabled?: boolean;
 }
 
 interface RoutineFormSignature {
@@ -56,6 +56,7 @@ interface RoutineFormSignature {
   classEveningStart: string;
   classEveningEnd: string;
   reminderEnabled: boolean;
+  weekendRuleEnabled: boolean;
 }
 
 const ROUTINE_STORAGE_PREFIX = 'profile:routine:v1:';
@@ -80,6 +81,7 @@ function readRoutineSnapshot(key: string): RoutineSnapshot | null {
       lunchTime: p.lunchTime as string,
       dinnerTime: p.dinnerTime as string,
       ...(typeof reminderEnabled === 'boolean' ? { reminderEnabled } : {}),
+      ...(typeof p.weekendRuleEnabled === 'boolean' ? { weekendRuleEnabled: p.weekendRuleEnabled } : {}),
     };
   } catch { return null; }
 }
@@ -235,14 +237,10 @@ export const RoutineSettingsPanel: React.FC<Props> = ({ plain = false, page = fa
   const [classEveningStart, setClassEveningStart] = React.useState('19:00');
   const [classEveningEnd, setClassEveningEnd] = React.useState('21:00');
   const [reminderEnabled, setReminderEnabled] = React.useState(true);
-  const [notifPermission, setNotifPermission] = React.useState<string | null>(null);
-  const [todayCount, setTodayCount] = React.useState<number | null>(null);
-
+  const [weekendRuleEnabled, setWeekendRuleEnabled] = React.useState(true);
+  const refresh = useNotificationPermissionStore(state => state.refresh);
+  React.useEffect(() => { void refresh(); }, [refresh]);
   const storageKey = React.useMemo(() => getRoutineStorageKey(user?.id), [user?.id]);
-  const reminderTodayCountStorageKey = React.useMemo(
-    () => getScopedClientStorageKey('reminder_today_count', resolveStorageScopeForUser(user?.id ?? null)),
-    [user?.id],
-  );
   const reminderScheduledDateStorageKey = React.useMemo(
     () => getScopedClientStorageKey('reminder_scheduled_date', resolveStorageScopeForUser(user?.id ?? null)),
     [user?.id],
@@ -290,14 +288,8 @@ export const RoutineSettingsPanel: React.FC<Props> = ({ plain = false, page = fa
     setClassEveningStart(v2?.classSchedule?.evening?.start ?? '19:00');
     setClassEveningEnd(v2?.classSchedule?.evening?.end ?? '21:00');
     setReminderEnabled(v2?.reminderEnabled ?? localSnapshot?.reminderEnabled ?? true);
-  }, [userProfileV2, localSnapshot?.reminderEnabled]);
-
-  React.useEffect(() => {
-    const count = localStorage.getItem(reminderTodayCountStorageKey);
-    if (count !== null) setTodayCount(Number(count));
-    if (!Capacitor.isNativePlatform()) return;
-    checkNotificationPermission().then((status) => setNotifPermission(status)).catch(() => {});
-  }, [reminderTodayCountStorageKey]);
+    setWeekendRuleEnabled(v2?.weekendRuleEnabled ?? localSnapshot?.weekendRuleEnabled ?? true);
+  }, [userProfileV2, localSnapshot?.reminderEnabled, localSnapshot?.weekendRuleEnabled]);
 
   const currentSig = React.useMemo(
     () => routineSig({ wakeTime, sleepTime, breakfastTime, lunchTime, dinnerTime }),
@@ -331,10 +323,12 @@ export const RoutineSettingsPanel: React.FC<Props> = ({ plain = false, page = fa
       classAfternoonEnd: v2?.classSchedule?.afternoon?.end ?? '17:30',
       classEveningStart: v2?.classSchedule?.evening?.start ?? '19:00',
       classEveningEnd: v2?.classSchedule?.evening?.end ?? '21:00',
-      reminderEnabled: v2?.reminderEnabled ?? true,
+      reminderEnabled: v2?.reminderEnabled ?? localSnapshot?.reminderEnabled ?? true,
+      weekendRuleEnabled: v2?.weekendRuleEnabled ?? localSnapshot?.weekendRuleEnabled ?? true,
     });
   }, [
     resolved,
+    localSnapshot,
     userProfileV2?.manual,
   ]);
   const currentFullSig = React.useMemo(() => fullRoutineSig({
@@ -355,6 +349,7 @@ export const RoutineSettingsPanel: React.FC<Props> = ({ plain = false, page = fa
     classEveningStart,
     classEveningEnd,
     reminderEnabled,
+    weekendRuleEnabled,
   }), [
     identity,
     wakeTime,
@@ -373,6 +368,7 @@ export const RoutineSettingsPanel: React.FC<Props> = ({ plain = false, page = fa
     classEveningStart,
     classEveningEnd,
     reminderEnabled,
+    weekendRuleEnabled,
   ]);
 
   const hasFullUnsavedChanges = hasUnsavedChanges || currentFullSig !== baselineFullSig;
@@ -386,7 +382,7 @@ export const RoutineSettingsPanel: React.FC<Props> = ({ plain = false, page = fa
     setSaveText('');
     setSaving(true);
     // Persist locally first, then sync to Supabase in background.
-    writeRoutineSnapshot(storageKey, { wakeTime, sleepTime, breakfastTime, lunchTime, dinnerTime, reminderEnabled });
+    writeRoutineSnapshot(storageKey, { wakeTime, sleepTime, breakfastTime, lunchTime, dinnerTime, reminderEnabled, weekendRuleEnabled });
     localStorage.removeItem(reminderScheduledDateStorageKey);
 
     const hasWork = identity === 'work';
@@ -402,6 +398,7 @@ export const RoutineSettingsPanel: React.FC<Props> = ({ plain = false, page = fa
       lunchEnd: hasWork ? (workLunchEnd || undefined) : undefined,
       lunchTime: lunchTime || undefined, dinnerTime: dinnerTime || undefined,
       reminderEnabled,
+      weekendRuleEnabled,
       classSchedule: hasClass ? buildClassSchedule(
         classMorningStart, classMorningEnd, classAfternoonStart,
         classAfternoonEnd, classEveningStart, classEveningEnd,
@@ -576,27 +573,14 @@ export const RoutineSettingsPanel: React.FC<Props> = ({ plain = false, page = fa
         )}
       </AnimatePresence>
 
-      <div className="relative z-0 space-y-1.5 border-t border-black/5 pt-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Bell size={13} className="text-[#8fae91]" />
-            <span className="app-caption font-black uppercase text-black">{t('profile_user_profile_reminder_enable')}</span>
-          </div>
-          <button onClick={() => setReminderEnabled(!reminderEnabled)}
-            className="app-hit-target-44 relative h-5 w-9 rounded-full border border-transparent transition-colors"
-            style={reminderEnabled ? APP_PROFILE_JELLY_TOGGLE_ON_STYLE : { background: '#cbd5e1' }}>
-            <motion.div animate={{ x: reminderEnabled ? 16 : 2 }}
-              className="absolute left-0 h-4 w-4 rounded-full bg-white shadow-sm"
-              style={{ top: '50%', marginTop: '-8px' }} />
-          </button>
-        </div>
-        {Capacitor.isNativePlatform() && notifPermission !== null && notifPermission !== 'granted' && (
-          <button type="button" className="app-caption text-blue-500 underline"
-            onClick={() => { void requestNotificationPermission().then((granted) => { if (granted) setNotifPermission('granted'); }).catch(() => {}); }}>
-            {t('profile_user_profile_reminder_grant_permission')}
-          </button>
-        )}
-      </div>
+      <RoutineReminderSettings
+        wakeTime={wakeTime}
+        sleepTime={sleepTime}
+        enabled={reminderEnabled}
+        weekendRuleEnabled={weekendRuleEnabled}
+        onEnabledChange={setReminderEnabled}
+        onWeekendChange={setWeekendRuleEnabled}
+      />
     </>
   );
 

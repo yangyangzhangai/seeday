@@ -33,9 +33,32 @@ vi.mock('@capacitor/local-notifications', () => ({
 import {
   cancelAllNotifications,
   cancelReminderOccurrence,
+  matchesPendingReminders,
+  scheduleIdleNudge,
+  type LocalNotificationPayload,
   setupNotificationActionListener,
   setupNotificationReceivedListener,
 } from './localNotificationService';
+
+it.each([
+  [18, 21, true, false],
+  [19, 9, true, false],
+  [19, 9, false, true],
+  [20, 21, true, true],
+] as const)('checks the delivery day of an idle nudge from day %i at %i with weekend mode %s', async (day, hour, enabled, expected) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 11, day, hour));
+  const storage = { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() };
+  vi.stubGlobal('localStorage', storage);
+  try {
+    await scheduleIdleNudge('copy', undefined, enabled);
+    expect(storage.setItem).toHaveBeenCalledTimes(expected ? 1 : 0);
+    expect(storage.removeItem).toHaveBeenCalledTimes(expected ? 0 : 1);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
 
 describe('localNotificationService listener setup', () => {
   beforeEach(() => {
@@ -119,4 +142,25 @@ describe('localNotificationService listener setup', () => {
       notifications: [{ id: 3, extra: { occurrenceKey } }],
     });
   });
+});
+
+it('matches the exact reminder time and login, ignoring the separate idle nudge', async () => {
+  const at = new Date('2026-12-19T08:00:00Z');
+  const extra = { reminderType: 'weekend_afternoon_check', occurrenceKey: 'today:1600', scheduledFor: at.toISOString() } as const;
+  const item: LocalNotificationPayload = { id: 42, title: 'test', body: 'test', at, extra, actionTypeId: 'WEEKEND_CHECK' };
+  const storage = { getItem: (key: string) => key === 'seeday:active-storage-scope:v2'
+    ? JSON.stringify({ type: 'user', userId: 'A' }) : 'session-A' };
+  vi.stubGlobal('window', { localStorage: storage });
+  vi.stubGlobal('localStorage', storage);
+  try {
+    const pending = { id: 42, extra: { ...extra, notificationSession: 'session-A' } };
+    getPendingMock.mockResolvedValue({ notifications: [pending, { id: 999001 }] });
+    expect(await matchesPendingReminders([item])).toBe(true);
+    expect(await matchesPendingReminders([{ ...item, at: new Date(at.getTime() + 60000) }])).toBe(false);
+    expect(await matchesPendingReminders([])).toBe(false);
+    pending.extra.notificationSession = 'session-B';
+    expect(await matchesPendingReminders([item])).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

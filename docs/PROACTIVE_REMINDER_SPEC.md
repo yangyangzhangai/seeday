@@ -457,9 +457,9 @@ reminder_<type>_<HHMM>
 | `meal_lunch` | `lunchTime`（无工作日程的用户） | "{name}，要去吃午饭了吗？" | 开启午餐计时 |
 | `meal_dinner` | `dinnerTime` | "{name}，晚饭时间到啦" | 开启晚餐计时 |
 | `evening_check` | **20:00 固定** | "今天过得怎么样？看看日报或生成植物吧" | 跳转日报 / 植物生成 |
-| `weekend_morning_check` | **周末/节假日 10:00 固定** | "周末上午好！在做什么呀？" | 记录用户输入（可选）|
-| `weekend_afternoon_check` | **周末/节假日 16:00 固定** | "下午好，今天玩得开心吗？" | 记录用户输入（可选）|
-| `weekend_evening_check` | **周末/节假日 20:00 固定** | "周末的晚上好！要看看今日日报吗？" | 跳转日报 / 植物生成 |
+| `weekend_morning_check` | **周末起床后一小时，最早 10:00。工作日节假日固定 10:00** | "周末上午好！在做什么呀？" | 记录用户输入（可选）|
+| `weekend_afternoon_check` | **16:00，周末避开睡眠** | "下午好，今天玩得开心吗？" | 记录用户输入（可选）|
+| `weekend_evening_check` | **20:00，周末避开睡眠** | "周末的晚上好！要看看今日日报吗？" | 跳转日报 / 植物生成 |
 
 #### 4.5.2 弹窗交互（带 AI 头像 + 快捷输入）
 
@@ -563,7 +563,7 @@ export type ReminderType =
   | 'meal_lunch' | 'meal_dinner'
   | 'evening_check'
   // 周末/节假日专用（工作日不触发）
-  | 'weekend_morning_check'    // 10:00
+  | 'weekend_morning_check'    // 最早 10:00
   | 'weekend_afternoon_check'  // 16:00
   | 'weekend_evening_check';   // 20:00（替代 evening_check）
 
@@ -758,7 +758,7 @@ interface TimingSession {
 
 ### 4.7 晚间总结提醒（固定 20:00）
 
-- 时间点：**每日 20:00 固定**（不受身份影响，所有用户生效）
+- 时间点：**每日 20:00，周末少打扰时避开睡眠，见 §4.9**（不受身份影响，所有用户生效）
 - **触发前置条件**：当日植物**且**日记均未生成，才发通知/弹窗。任意一个已生成则当日不再提醒。（代码实现：`!plantDone && !diaryDone`，现有 `useNightReminder.ts` 已按此逻辑修复）
 - 若 20:00 用户仍在"工作/上课"计时中 → 提醒文案带"你好像还在忙，休息时再看看"
 - 弹窗内容：
@@ -920,13 +920,17 @@ async function getIsFreeDay(date: Date, countryCode: string, storageUserId?: str
 
 #### 4.9.2 工作日 vs 周末的提醒切换
 
+「我的作息」中的「周末少打扰」默认开启，未保存过该字段的用户沿用下表。保存 `manual.weekendRuleEnabled = false` 后，周六和周日按下表工作日列执行，周一至周五的法定节假日仍按节假日列执行。总开关关闭时两类定时提醒都停用，周末选项保留。前台弹窗、回到前台的补提醒和系统通知共用同一队列。
+
+周六、周日开启少打扰时，按当地时间取 10:00 和起床后一小时中更晚的时间。首条问候延至中午或之后时，不再使用早安文案。若达到或超过 16:00，则取消首条，只保留可用的 16:00 和 20:00 时段。所有周末问候从入睡起到起床前静默，支持凌晨入睡与白天睡眠，跳过后不补发。后台四小时问候按最终送达日判断，避免额外打扰。周一至周五遇法定节假日，仍使用 10:00、16:00、20:00。
+
 | 维度 | 工作日 | 周末/节假日 |
 |---|---|---|
 | 作息提醒 | 按用户身份全量（`work_start/lunch_start/…`） | **全部静默，不触发** |
 | 课表提醒 | 按 `classSchedule.weekdays` 决定 | **全部静默，不触发** |
 | 起床/睡觉提醒 | 触发（`wake / sleep`） | **静默**（不打扰自由作息） |
 | 三餐提醒 | 触发（`meal_lunch / meal_dinner`） | **静默** |
-| 固定询问 | 无 | **10:00 / 16:00 / 20:00 各一次** |
+| 轻量询问 | 无 | 周末按作息最多三次，工作日节假日按固定时间 |
 | 晚间总结 | `evening_check`（20:00） | `weekend_evening_check`（20:00，替代） |
 
 > **设计意图**：周末不主动干扰用户节奏；但用 3 个低频询问点覆盖"早/中/晚"三个时段，让懒得主动记录的用户仍有机会一键留下痕迹。
@@ -937,13 +941,13 @@ async function getIsFreeDay(date: Date, countryCode: string, storageUserId?: str
 
 | 询问时间 | 静默判定窗口 |
 |---|---|
-| `weekend_morning_check`（10:00） | 当日 06:00 ~ 10:00 有消息记录 |
+| `weekend_morning_check`（最早 10:00） | 当日 06:00 至首条问候前有消息记录 |
 | `weekend_afternoon_check`（16:00） | 当日 12:00 ~ 16:00 有消息记录 |
 | `weekend_evening_check`（20:00） | 当日 17:00 ~ 20:00 有消息记录 |
 
 **实现入口**：`useReminderStore.shouldSkipReminder(type, date)` — 复用工作日已有的"主动输入去重"逻辑（§ 4.5.5），判断条件窗口改为上表区间。
 
-#### 4.9.4 弹窗内容（周末固定询问）
+#### 4.9.4 弹窗内容（周末询问）
 
 沿用 §4.5.2 的弹窗结构（AI头像 + 文案 + ✓/✗ + 快捷输入框），差异如下：
 
@@ -953,25 +957,8 @@ async function getIsFreeDay(date: Date, countryCode: string, storageUserId?: str
 
 #### 4.9.5 调度器实现要点
 
-```ts
-// src/services/reminder/reminderScheduler.ts
-function buildReminderQueue(profile: UserProfileV2, date: Date): ScheduledReminder[] {
-  if (isWeekend(date)) {
-    // 周末：只调度 3 个固定询问
-    return [
-      { type: 'weekend_morning_check',   time: '10:00' },
-      { type: 'weekend_afternoon_check', time: '16:00' },
-      { type: 'weekend_evening_check',   time: '20:00' },
-    ];
-  }
-  // 工作日：按原有逻辑构建队列
-  return buildWeekdayReminderQueue(profile);
-}
-```
-
-- 周末模式下 `ScheduledReminder[]` 固定 3 条，无需读取身份/作息字段
-- 通知 ID 规范：`reminder_weekend_morning_check_1000` / `…_afternoon_check_1600` / `…_evening_check_2000`
-- iOS 本地通知在每日 00:10 重新调度（复用工作日已有的"每日重调度"逻辑）
+- `weekendSchedule.ts` 为周末构建最多三条问候。设置页直接预览草稿时间，保存后由 `reminderScheduler.ts` 计算今日剩余和明日全天通知。
+- 通过日期和类型标识通知，结合实际计划时间和账号检查待发队列。修改起床或睡觉时间后仅在队列变化时重排。
 
 #### 4.9.6 与其他系统的交互
 
@@ -1341,7 +1328,7 @@ export function updateWidgetData(data: {
 | 时区切换（出差） | 跟随设备时区，不强制用户配置 |
 | 提醒时 App 在前台 | 直接显示 App 内弹窗（不推送系统通知） |
 | 用户修改作息 | 次日生效，当日已调度的提醒不重排 |
-| 节假日/周末 | 自动识别（`Date.getDay() in [0,6]`）切入"自由作息"模式：停止所有作息/课表提醒，改为 10:00/16:00/20:00 三次轻询问；有主动记录则静默（见 §4.9） |
+| 节假日/周末 | 自动识别（`Date.getDay() in [0,6]`）切入"自由作息"模式：停止所有作息/课表提醒，改为最多三次轻询问；有主动记录则静默（见 §4.9） |
 
 ---
 

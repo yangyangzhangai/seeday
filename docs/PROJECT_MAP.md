@@ -84,7 +84,7 @@ src/
 - `src/server/plant-*.ts`：植物接口和日记共享逻辑。
 - `src/lib/aiConsent.ts`：前后端共用的 consent 版本、授权状态及当前账号首次询问条件。
 - `src/features/auth/PasswordRecovery.tsx`：登录表单内的邮箱验证码找回流程，由 `src/store/passwordRecoveryActions.ts` 调用独立的临时认证客户端。
-- `ios/App/App/Info.plist` 和 `ios/App/App/AppDelegate.swift`：由 SceneDelegate 管理单窗口启动、前台恢复和 Capacitor 链接回调。Main storyboard 以 SeedayBridgeViewController 为根控制器。归档检查见 `scripts/check-ios-launch.py`。
+- `ios/App/App/Info.plist` 和 `ios/App/App/AppDelegate.swift`：由 SceneDelegate 管理单窗口启动、前台恢复和 Capacitor 链接回调。Main storyboard 以 SeedayBridgeViewController 为根控制器。归档检查见 `scripts/check-ios-launch.py`。系统通知设置由同文件的 `SeedayNotificationSettingsPlugin` 打开，前端入口为 `src/store/useNotificationPermissionStore.ts`。
 - `ios/App/App/SeedayImagePicker.swift`：聊天和头像共用的 iOS 系统选图、文件选择和相机权限处理。
 
 ## 5. 架构边界

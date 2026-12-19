@@ -107,11 +107,12 @@ export const AIConsentSettingsPanel: React.FC<Props> = ({ onClose }) => {
       {error && accountState?.aiConsentStatus === 'withdrawn' && (
         <button className="mt-3 min-h-11 underline" disabled={saving} onClick={() => void updateConsent('withdrawn')}>{t('retry')}</button>
       )}
-      <label className="mt-5 flex items-start gap-3 rounded-xl bg-white p-4 text-sm">
-        <input type="checkbox" checked={metrics} className="mt-1" disabled={!owner}
+      <label className="mt-5 flex items-start gap-3 rounded-xl bg-white p-4 text-sm leading-6">
+        <input type="checkbox" checked={metrics} className="mt-1 shrink-0" disabled={!owner}
           onChange={event => owner && setMetrics(setInputMetrics(owner, event.target.checked))} />
-        {t('input_metrics_consent')}
+        <span className="min-w-0 break-words">{t('input_metrics_consent')}</span>
       </label>
+      <div aria-hidden="true" style={{ height: 'var(--app-page-gutter-bottom)' }} />
     </InfoSheetPanel>
   );
 };

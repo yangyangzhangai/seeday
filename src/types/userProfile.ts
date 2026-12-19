@@ -67,6 +67,8 @@ export interface UserProfileManualV2 extends UserProfileManual {
 
   // 提醒开关
   reminderEnabled?: boolean;
+  /** Use sleep-aware weekend check-ins unless explicitly disabled. */
+  weekendRuleEnabled?: boolean;
 }
 
 export interface UserProfileManual {

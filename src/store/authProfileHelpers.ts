@@ -104,6 +104,7 @@ function sanitizeManual(raw: unknown): UserProfileManualV2 {
     ...(lunchTime ? { lunchTime } : {}),
     ...(dinnerTime ? { dinnerTime } : {}),
     ...(typeof value.reminderEnabled === 'boolean' ? { reminderEnabled: value.reminderEnabled } : {}),
+    ...(typeof value.weekendRuleEnabled === 'boolean' ? { weekendRuleEnabled: value.weekendRuleEnabled } : {}),
     ...(classSchedule ? { classSchedule } : {}),
     ...(value.classScheduleSource === 'image' || value.classScheduleSource === 'manual'
       ? { classScheduleSource: value.classScheduleSource }

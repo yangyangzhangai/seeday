@@ -357,7 +357,7 @@ const MainLayout = () => {
       {activePopupType && activePopupType !== 'evening_check' && activePopupType !== 'weekend_evening_check' && (
         <ReminderPopup
           type={activePopupType}
-          copyText={getReminderCopy(aiMode, activePopupType, { name: userName })}
+          copyText={getReminderCopy(aiMode, activePopupType, { name: userName, scheduledFor: activePopupOccurrence?.scheduledFor })}
           onConfirm={() => { void confirmReminderFromPopup(activePopupType); }}
           onDeny={() => showPickerForDeny(undefined, activePopupType)}
         />

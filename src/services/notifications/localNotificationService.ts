@@ -8,6 +8,7 @@
 
 import type { ReminderType } from '../reminder/reminderTypes';
 import type { ReminderOccurrence } from '../reminder/reminderResponse';
+import { usesQuietWeekend } from '../reminder/weekendSchedule';
 import { captureStorageGuard, readActiveStorageScope, getScopedClientStorageKey, resolveStorageScopeForUser } from '../../store/storageScope';
 import i18n from '../../i18n';
 
@@ -362,19 +363,22 @@ async function clearNativeNotifications(all: boolean): Promise<void> {
   if (all) await plugin.removeAllDeliveredNotifications();
 }
 
-/** 读取当前待触发通知 ID 列表 */
-export async function getPendingNotificationIds(): Promise<number[]> {
+// IDs identify a day and a type, not a time or login. Compare the actual pending queue.
+export async function matchesPendingReminders(expected: LocalNotificationPayload[]): Promise<boolean> {
   const pluginRef = await getPlugin();
-  if (!pluginRef) return [];
-  const { plugin } = pluginRef;
-
+  if (!pluginRef) return false;
   try {
-    const { notifications } = await plugin.getPending();
-    return notifications
-      .map((item) => Number(item.id))
-      .filter((id) => Number.isFinite(id));
+    const { notifications } = await pluginRef.plugin.getPending();
+    const routines = notifications.filter(item => Number(item.id) !== IDLE_NUDGE_ID);
+    if (routines.length !== expected.length) return false;
+    return expected.every(payload => {
+      const item = routines.find(entry => Number(entry.id) === payload.id);
+      const extra = item?.extra;
+      return !!extra && matchesNotification(extra) && extra.scheduledFor === payload.at.toISOString()
+        && extra.occurrenceKey === payload.extra.occurrenceKey;
+    });
   } catch {
-    return [];
+    return false;
   }
 }
 
@@ -413,7 +417,7 @@ const IDLE_NUDGE_ID = 999001;
 const IDLE_NUDGE_KEY = 'idle_nudge_scheduled_at';
 
 /** App 进入后台时安排 idle_nudge（4h 后，夜间推迟到次日 08:00） */
-export async function scheduleIdleNudge(body: string, userId?: string): Promise<void> {
+export async function scheduleIdleNudge(body: string, userId?: string, weekendRuleEnabled = true): Promise<void> {
   const current = captureStorageGuard();
   const generation = notificationGeneration;
   await cancelNotifications([IDLE_NUDGE_ID]);
@@ -433,10 +437,12 @@ export async function scheduleIdleNudge(body: string, userId?: string): Promise<
     triggerAt = next8am;
   }
 
-  localStorage.setItem(
-    getScopedClientStorageKey(IDLE_NUDGE_KEY, resolveStorageScopeForUser(userId ?? null)),
-    String(triggerAt.getTime()),
-  );
+  const key = getScopedClientStorageKey(IDLE_NUDGE_KEY, resolveStorageScopeForUser(userId ?? null));
+  if (usesQuietWeekend(triggerAt, weekendRuleEnabled)) {
+    localStorage.removeItem(key);
+    return;
+  }
+  localStorage.setItem(key, String(triggerAt.getTime()));
 
   await scheduleLocalNotification({
     id: IDLE_NUDGE_ID,

@@ -1,3 +1,6 @@
+export const DEFAULT_WAKE_TIME = '07:30';
+export const DEFAULT_SLEEP_TIME = '23:00';
+
 /**
  * 格式化持续时间
  * @param minutes 分钟数

@@ -66,6 +66,14 @@ describe('reminderScheduler freeDay cache scope', () => {
     expect(globalThis.localStorage.getItem('seeday:v2:user:user-a:local:freeDay_2026-04-24')).toBeNull();
   });
 
+  it('shares one holiday lookup across simultaneous settings and scheduler reads', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ isFreeDay: true }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const read = () => getIsFreeDay(new Date(2026, 3, 24), 'CN', 'owner');
+    expect(await Promise.all([read(), read(), read()])).toEqual([true, true, true]);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it('migrates legacy freeDay key to scoped key when v2 isolation is enabled', async () => {
     vi.stubEnv('VITE_MULTI_ACCOUNT_ISOLATION_V2', 'true');
     globalThis.localStorage.setItem('freeDay_2026-04-24', 'true');

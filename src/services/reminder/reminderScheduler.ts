@@ -3,6 +3,7 @@ import type { ScheduledReminder, ReminderType } from './reminderTypes';
 import type { UserProfileManualV2 } from '../../types/userProfile';
 import { toLocalDateStr } from '../../lib/dateUtils';
 import { buildReminderOccurrence } from './reminderResponse';
+import { buildWeekendReminderQueue, usesQuietWeekend } from './weekendSchedule';
 import {
   captureStorageGuard,
   getScopedClientStorageKey,
@@ -12,7 +13,7 @@ import {
 import {
   scheduleBatchNotifications,
   cancelAllNotifications,
-  getPendingNotificationIds,
+  matchesPendingReminders,
   type LocalNotificationPayload,
 } from '../notifications/localNotificationService';
 
@@ -57,6 +58,8 @@ function resolveActionTypeId(
 // 节假日检测（结果缓存到持久存储，当日有效）
 // ─────────────────────────────────────────────
 
+const pendingHolidayChecks = new Map<string, Promise<boolean>>();
+
 export async function getIsFreeDay(date: Date, countryCode: string, storageUserId?: string): Promise<boolean> {
   const localDate = toLocalDateStr(date);
   const legacyKey = `freeDay_${localDate}`;
@@ -82,9 +85,22 @@ export async function getIsFreeDay(date: Date, countryCode: string, storageUserI
     return true;
   }
 
+  // The settings page, foreground timers and native scheduler can start together.
+  const requestKey = `${key}:${countryCode}`;
+  const pending = pendingHolidayChecks.get(requestKey);
+  if (pending) return pending;
+  const request = checkHoliday(localDate, countryCode, key).finally(() => pendingHolidayChecks.delete(requestKey));
+  pendingHolidayChecks.set(requestKey, request);
+  return request;
+}
+
+async function checkHoliday(localDate: string, countryCode: string, key: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const res = await fetch(
       `/api/live-input-telemetry?module=holiday_check&date=${localDate}&country=${countryCode}`,
+      { signal: controller.signal },
     );
     if (res.ok) {
       const { isFreeDay } = (await res.json()) as { isFreeDay: boolean };
@@ -93,6 +109,8 @@ export async function getIsFreeDay(date: Date, countryCode: string, storageUserI
     }
   } catch {
     // 网络失败时保守当作工作日
+  } finally {
+    clearTimeout(timer);
   }
 
   localStorage.setItem(key, 'false');
@@ -138,12 +156,10 @@ function buildWeekdayReminderQueue(manual: UserProfileManualV2): ScheduledRemind
   return queue;
 }
 
-function buildWeekendReminderQueue(): ScheduledReminder[] {
-  return [
-    { type: 'weekend_morning_check', time: '10:00' },
-    { type: 'weekend_afternoon_check', time: '16:00' },
-    { type: 'weekend_evening_check', time: '20:00' },
-  ];
+export function routineDayMode(date: Date, isFreeDay: boolean, weekendRuleEnabled = true) {
+  if (usesQuietWeekend(date, weekendRuleEnabled)) return 'quietWeekend';
+  if (usesQuietWeekend(date)) return 'regularWeekend';
+  return isFreeDay ? 'fixed' : 'regular';
 }
 
 export function buildReminderQueue(
@@ -151,7 +167,9 @@ export function buildReminderQueue(
   date: Date,
   isFreeDay: boolean,
 ): ScheduledReminder[] {
-  if (isFreeDay) return buildWeekendReminderQueue();
+  const mode = routineDayMode(date, isFreeDay, manual.weekendRuleEnabled);
+  if (mode === 'quietWeekend') return buildWeekendReminderQueue(manual);
+  if (mode === 'fixed') return buildWeekendReminderQueue({});
   return buildWeekdayReminderQueue(manual);
 }
 
@@ -167,6 +185,12 @@ function timeStringToDate(hhmm: string, baseDate: Date): Date {
   return d;
 }
 
+export function buildFrontendCheckSchedule(manual: UserProfileManualV2, date: Date, isFreeDay: boolean) {
+  return buildReminderQueue(manual, date, isFreeDay)
+    .map(({ type, time }) => ({ type, triggerTime: timeStringToDate(time, date) }))
+    .sort((a, b) => a.triggerTime.getTime() - b.triggerTime.getTime());
+}
+
 export interface ScheduleOptions {
   manual: UserProfileManualV2;
   aiMode: string;
@@ -175,7 +199,7 @@ export interface ScheduleOptions {
   countryCode: string;
   notificationTitle?: string;
   /** (type, vars) → notification body text */
-  getCopyFn: (type: ReminderType, vars?: { name?: string; activity?: string }) => string;
+  getCopyFn: (type: ReminderType, vars?: { name?: string; activity?: string; scheduledFor?: string }) => string;
   reminderEnabled?: boolean;
   shouldSkipOccurrence?: (type: ReminderType, occurrenceKey: string) => boolean;
 }
@@ -196,7 +220,7 @@ function buildPayloads(
     return [{
       id: makeNotificationId(type, baseDate),
       title: opts.notificationTitle ?? 'Seeday',
-      body: opts.getCopyFn(type, { name: opts.userName }),
+      body: opts.getCopyFn(type, { name: opts.userName, scheduledFor: occurrence.scheduledFor }),
       at,
       actionTypeId: resolveActionTypeId(type),
       extra: { reminderType: type, ...occurrence },
@@ -242,11 +266,8 @@ export async function scheduleRemindersForToday(opts: ScheduleOptions): Promise<
 
   // 若今天已标记完成，先检查 pending 是否完整，完整则直接跳过。
   if (wasMarkedToday) {
-    const pendingIds = await getPendingNotificationIds();
+    const allAlreadyScheduled = await matchesPendingReminders(combinedPayloads);
     if (!valid()) return;
-    const expectedIds = combinedPayloads.map((item) => item.id);
-    const allAlreadyScheduled =
-      expectedIds.length === 0 || expectedIds.every((id) => pendingIds.includes(id));
     if (allAlreadyScheduled) {
       localStorage.setItem(reminderTodayCountKey, String(todayFutureCount));
       return;

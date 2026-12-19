@@ -1,6 +1,7 @@
 // DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/features/profile/README.md
 import { SubscriptionControls } from './SubscriptionControls';
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { HelpCircle, Info, LogOut, ChevronRight, Sprout, BarChart3, MapPin, UserX, KeyRound, ShieldCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -65,7 +66,10 @@ export const SettingsList: React.FC<Props> = ({ plain = false }) => {
         onClose={() => setIsChangePasswordOpen(false)}
       />
     )}
-    {isAiConsentOpen && <AIConsentSettingsPanel onClose={() => setIsAiConsentOpen(false)} />}
+    {isAiConsentOpen && createPortal(
+      <AIConsentSettingsPanel onClose={() => setIsAiConsentOpen(false)} />,
+      document.body,
+    )}
     <div className={plain ? 'overflow-hidden' : 'overflow-hidden rounded-2xl border border-white/65 bg-[#F7F9F8] [box-shadow:inset_0_1px_1px_rgba(255,255,255,0.75),0_8px_24px_rgba(148,163,184,0.12)]'}>
       <button
         onClick={() => setIsRegionOpen(prev => !prev)}

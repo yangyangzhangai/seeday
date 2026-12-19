@@ -118,6 +118,7 @@ export const ChatPage = () => {
 
   useEffect(() => {
     const updateBirdAnchor = () => {
+      if (document.documentElement.classList.contains('keyboard-open')) return;
       const frame = chatFrameRef.current;
       const inputBox = document.querySelector<HTMLElement>('[data-chat-input-box]');
       if (!frame || !inputBox) return;
@@ -467,6 +468,7 @@ export const ChatPage = () => {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
   };
 
@@ -531,7 +533,7 @@ export const ChatPage = () => {
           onTimeClick={handleTimeClick}
         />
 
-        {/* Input + Nav (fixed bottom, inside phone container via portal-like fixed) */}
+        {/* The shared BottomNav is outside this frame. */}
         <ChatInputBar
           input={input}
           isLoading={isLoading || isMagicPenSending || isSending}

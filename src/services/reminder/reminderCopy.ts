@@ -197,8 +197,11 @@ function buildReminderActionHintCopy(
 export function getReminderCopy(
   mode: AiCompanionMode,
   type: ReminderType,
-  vars: { name?: string; activity?: string } = {},
+  vars: { name?: string; activity?: string; scheduledFor?: string } = {},
 ): string {
+  if (type === 'weekend_morning_check' && vars.scheduledFor && new Date(vars.scheduledFor).getHours() >= 12) {
+    return i18next.t(`reminder_weekend_late_${mode}`);
+  }
   const actionHintCopy = buildReminderActionHintCopy(type, vars);
   if (actionHintCopy) return actionHintCopy;
 

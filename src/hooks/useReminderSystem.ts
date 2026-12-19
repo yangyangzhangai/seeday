@@ -9,6 +9,8 @@ import { captureStorageGuard } from '../store/storageScope';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { useAuthStore } from '../store/useAuthStore';
+import { useNotificationPermissionStore } from '../store/useNotificationPermissionStore';
+import { reminderCountryCode } from '../store/routineReminderActions';
 import { useReminderStore } from '../store/useReminderStore';
 import { usePlantStore } from '../store/usePlantStore';
 import { useReportStore } from '../store/useReportStore';
@@ -20,8 +22,10 @@ import {
   setupNotificationActionListener,
   setupNotificationReceivedListener,
 } from '../services/notifications/localNotificationService';
-import { scheduleRemindersForToday } from '../services/reminder/reminderScheduler';
+import { useRoutineDay } from './useRoutineDay';
+import { buildFrontendCheckSchedule, getIsFreeDay, scheduleRemindersForToday } from '../services/reminder/reminderScheduler';
 import { getReminderCopy } from '../services/reminder/reminderCopy';
+import { canShowWeekendReminder } from '../services/reminder/weekendSchedule';
 import type { UserProfileManualV2 } from '../types/userProfile';
 import type { ReminderType } from '../services/reminder/reminderTypes';
 import {
@@ -67,40 +71,8 @@ interface ScheduleEntry {
   triggerTime: Date;
 }
 
-function buildFrontendCheckSchedule(manual: UserProfileManualV2): ScheduleEntry[] {
-  const entries: ScheduleEntry[] = [];
-
-  const addEntry = (type: ReminderType, hhmm: string | undefined) => {
-    if (!hhmm) return;
-    const [hh, mm] = hhmm.split(':').map(Number);
-    const t = new Date();
-    t.setHours(hh, mm, 0, 0);
-    entries.push({ type, triggerTime: t });
-  };
-
-  const day = new Date().getDay();
-  const isWeekend = day === 0 || day === 6;
-
-  if (isWeekend) {
-    addEntry('weekend_morning_check', '10:00');
-    addEntry('weekend_afternoon_check', '16:00');
-    addEntry('weekend_evening_check', '20:00');
-  } else {
-    addEntry('wake', manual.wakeTime);
-    if (manual.hasWorkSchedule) {
-      addEntry('work_start', manual.workStart);
-      addEntry('lunch_start', manual.lunchStart);
-      addEntry('lunch_end', manual.lunchEnd);
-      addEntry('work_end', manual.workEnd);
-    } else {
-      addEntry('meal_lunch', manual.lunchTime);
-    }
-    addEntry('meal_dinner', manual.dinnerTime);
-    addEntry('sleep', manual.sleepTime);
-    addEntry('evening_check', '20:00');
-  }
-
-  return entries.sort((a, b) => a.triggerTime.getTime() - b.triggerTime.getTime());
+function isQuietTime(type: ReminderType, manual: UserProfileManualV2) {
+  return type.startsWith('weekend_') && !canShowWeekendReminder(new Date(), manual);
 }
 
 function getChangedReminderTypes(
@@ -128,6 +100,10 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
   const preferences = useAuthStore((s) => s.preferences);
   const userProfileV2 = useAuthStore((s) => s.userProfileV2);
   const metadataCountryCode = useAuthStore((s) => s.user?.user_metadata?.country_code);
+  const day = useRoutineDay(!!userProfileV2 && userProfileV2.manual?.reminderEnabled !== false);
+  const schedule = useMemo(() => day
+    ? buildFrontendCheckSchedule(userProfileV2?.manual ?? {}, day.date, day.free)
+    : [], [day, userProfileV2?.manual]);
   const { showPopup, shouldSkipReminder } = useReminderStore();
   const pendingConfirmStorageKey = useMemo(
     () => getScopedClientStorageKey(PENDING_NOTIFICATION_CONFIRM_KEY, resolveStorageScopeForUser(user?.id ?? null)),
@@ -146,13 +122,11 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
   useEffect(() => { navigateRef.current = navigate; }, [navigate]);
 
   useEffect(() => {
-    if (!user?.id || !userProfileV2) {
+    if (!user?.id || !day) {
       previousFrontendScheduleRef.current = null;
       return;
     }
-    const nextEntries = buildFrontendCheckSchedule(
-      (userProfileV2.manual ?? {}) as UserProfileManualV2,
-    );
+    const nextEntries = schedule;
     const previous = previousFrontendScheduleRef.current;
     previousFrontendScheduleRef.current = { userId: user.id, entries: nextEntries };
     if (!previous || previous.userId !== user.id) return;
@@ -161,7 +135,7 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
     if (changedTypes.length === 0) return;
     useReminderStore.getState().rearmReminders(changedTypes);
     rearmReminderConfirmationGuards(changedTypes, user.id);
-  }, [user?.id, userProfileV2]);
+  }, [user?.id, day, schedule]);
 
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const scheduleTodayNativeReminders = useCallback(async () => {
@@ -169,10 +143,7 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
     const manual = (userProfileV2.manual ?? {}) as UserProfileManualV2;
     const current = captureStorageGuard();
     const reminderEnabled = manual.reminderEnabled !== false;
-    const countryCode =
-      typeof metadataCountryCode === 'string' && /^[A-Za-z]{2}$/.test(metadataCountryCode.trim())
-        ? metadataCountryCode.trim().toUpperCase()
-        : 'CN';
+    const countryCode = reminderCountryCode(metadataCountryCode);
 
     try {
       if (reminderEnabled) await useReminderStore.getState().syncCloudResponses(user.id);
@@ -262,6 +233,7 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
     void setupNotificationReceivedListener({
       onReceived: (type, occurrence) => {
         if (type === 'idle_nudge') return;
+        if (isQuietTime(type, useAuthStore.getState().userProfileV2?.manual ?? {})) return;
         const reminder = useReminderStore.getState();
         if (reminder.shouldSkipReminder(type, occurrence?.occurrenceKey)) return;
         if (reminder.activePopupType === type) return;
@@ -276,6 +248,7 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
     if (!user?.id) return;
 
     const listener = CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void useNotificationPermissionStore.getState().refresh();
       const manual = (userProfileV2?.manual ?? {}) as UserProfileManualV2;
       const aiMode = preferences.aiMode;
       const userName = user?.user_metadata?.display_name as string | undefined;
@@ -287,14 +260,18 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
           await cancelIdleNudge(user?.id);
           // Re-check cloud receipts before schedule rebuild and grace-window popup.
           await scheduleTodayNativeReminders();
-          if (!current(user.id) || useAuthStore.getState().userProfileV2?.manual?.reminderEnabled === false) return;
-          const foregroundManual = (userProfileV2?.manual ?? {}) as UserProfileManualV2;
-          const foregroundSchedule = buildFrontendCheckSchedule(foregroundManual);
+          if (!current(user.id) || useAuthStore.getState().userProfileV2 !== userProfileV2) return;
+          const date = new Date();
+          const free = await getIsFreeDay(date, reminderCountryCode(metadataCountryCode), user.id)
+            .catch(() => date.getDay() === 0 || date.getDay() === 6);
+          if (!current(user.id) || useAuthStore.getState().userProfileV2 !== userProfileV2) return;
+          const foregroundSchedule = buildFrontendCheckSchedule(manual, date, free);
           const foregroundNow = Date.now();
           const FOREGROUND_GRACE_MS = 5 * 60 * 1000;
           const foregroundDateKey = new Date().toISOString().slice(0, 10);
           const reminderState = useReminderStore.getState();
           for (const entry of foregroundSchedule) {
+            if (isQuietTime(entry.type, manual)) continue;
             const diff = foregroundNow - entry.triggerTime.getTime();
             if (diff >= 0 && diff <= FOREGROUND_GRACE_MS) {
               const occurrence = buildReminderOccurrence(entry.type, entry.triggerTime);
@@ -312,7 +289,7 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
         })();
       } else {
         const body = getReminderCopy(aiMode, 'idle_nudge', { name: userName });
-        void scheduleIdleNudge(body, user?.id);
+        void scheduleIdleNudge(body, user?.id, manual.weekendRuleEnabled);
       }
     });
 
@@ -337,12 +314,12 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
     timersRef.current.forEach((t) => clearTimeout(t));
     timersRef.current = [];
 
-    const schedule = buildFrontendCheckSchedule(manual);
     const now = Date.now();
     const POPUP_GRACE_MS = 90 * 1000;
     const todayDateKey = new Date().toISOString().slice(0, 10);
 
     const triggerPopupOnce = (entry: ScheduleEntry) => {
+      if (isQuietTime(entry.type, manual)) return;
       const dedupeKey = `${todayDateKey}:${getPopupDedupeKey(entry)}`;
       const occurrence = buildReminderOccurrence(entry.type, entry.triggerTime);
       if (shownPopupKeysRef.current.has(dedupeKey)) return;
@@ -388,7 +365,7 @@ export function useReminderSystem(navigate: (path: string) => void): UseReminder
       timersRef.current.forEach((t) => clearTimeout(t));
       timersRef.current = [];
     };
-  }, [user?.id, userProfileV2, todayPlant, reports]);
+  }, [user?.id, userProfileV2, todayPlant, reports, schedule]);
 
   // ── 前台弹窗 ✓ 确认：标记已响应 + 记录活动 + 计时 ──
   const confirmReminderFromPopup = useCallback((type: ReminderType) => {

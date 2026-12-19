@@ -1,3 +1,4 @@
+// DOC-DEPS: src/features/chat/README.md -> ios/App/App/AppDelegate.swift
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 const Keyboard = registerPlugin<{
@@ -18,10 +19,11 @@ function setKeyboardHeight(height: number): void {
 
 // Scroll the currently focused input above the keyboard in its nearest scrollable ancestor.
 // Skips elements handled by the fixed CSS-var approach (chat input bar).
-function scrollFocusedInputAboveKeyboard(keyboardHeight: number): void {
-  window.setTimeout(() => {
+function scrollFocusedInputAboveKeyboard(keyboardHeight: number): number {
+  const focused = document.activeElement;
+  return window.setTimeout(() => {
     const el = document.activeElement as HTMLElement | null;
-    if (!el || el === document.body || el.tagName === 'BODY') return;
+    if (!el || el !== focused || el === document.body || el.closest('[data-chat-input-box]')) return;
 
     const rect = el.getBoundingClientRect();
     const safeBottom = window.innerHeight - keyboardHeight - 16;
@@ -40,25 +42,35 @@ function scrollFocusedInputAboveKeyboard(keyboardHeight: number): void {
   }, 150);
 }
 
-export async function setupKeyboardViewportFix(): Promise<void> {
-  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios') {
-    return;
-  }
+// WebKit can pan the root after focus even though the chat dock already follows UIKit.
+// Leave the timeline and any other independently scrolling content untouched.
+function restoreChatViewport(): void {
+  if (!document.activeElement?.closest('[data-chat-input-box]')) return;
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+}
 
-  if (typeof document === 'undefined') {
-    return;
-  }
+export async function setupKeyboardViewportFix(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'ios' || typeof document === 'undefined') return;
 
   const root = document.documentElement;
   root.classList.remove(KEYBOARD_CLASS);
   setKeyboardHeight(0);
-
+  let pendingScroll: number | undefined;
   await Keyboard.addListener('keyboardHeightChanged', ({ height }) => {
-    root.classList.toggle(KEYBOARD_CLASS, height > 0);
-    setKeyboardHeight(height);
-    if (height > 0) scrollFocusedInputAboveKeyboard(height);
-    else window.setTimeout(() => window.scrollTo(0, 0), 16);
+    window.clearTimeout(pendingScroll);
+    const visible = Number.isFinite(height) && height > 0 && height < window.innerHeight;
+    root.classList.toggle(KEYBOARD_CLASS, visible);
+    setKeyboardHeight(visible ? height : 0);
+    if (!visible) {
+      pendingScroll = window.setTimeout(() => window.scrollTo(0, 0), 16);
+    } else if (document.activeElement?.closest('[data-chat-input-box]')) {
+      window.requestAnimationFrame(restoreChatViewport);
+    } else {
+      pendingScroll = scrollFocusedInputAboveKeyboard(height);
+    }
   });
+  window.addEventListener('scroll', restoreChatViewport, { passive: true });
+  window.visualViewport?.addEventListener('resize', restoreChatViewport);
 }
 
 export async function dismissKeyboard(target?: HTMLElement | null): Promise<void> {

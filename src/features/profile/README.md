@@ -1,5 +1,11 @@
 # Profile Module
 
+2026-12-19 · 「我的作息」入口仅显示标题。详情页的 `RoutineReminderSettings` 在「周末少打扰」下实时显示按起床、睡觉时间计算的周末提醒时间，无可用时段时显示说明，「作息定时提醒」保留独立的权限入口。总开关关闭时停用周末选项并保留选择。周末选项单独改动也会触发保存或返回自动保存。
+
+2026-12-19 · 作息页的「去开启通知权限」链接通过 useNotificationPermissionStore 打开 iOS 系统设置，仅在用户点击时跳转。
+
+2026-12-19 · AI 授权页挂在 document.body，最后一项可滚到安全区上方，统计开关和授权保存逻辑不变。
+
 2026-12-18 · Public pages
 
 - `PublicInfoPage.tsx` renders privacy, terms and help without the authenticated application. The public entry shares translation resources and legal text with the sheets, using a separate language instance. The language menu does not write account preferences.

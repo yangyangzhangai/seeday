@@ -90,7 +90,37 @@ final class SeedayBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(SeedayIAPPlugin())
         bridge?.registerPluginInstance(SeedayImagePicker())
         bridge?.registerPluginInstance(SeedayKeyboardPlugin())
+        bridge?.registerPluginInstance(SeedayNotificationSettingsPlugin())
         bridge?.registerPluginInstance(SeedayAuthStoragePlugin())
+    }
+}
+
+@objc(SeedayNotificationSettings)
+public class SeedayNotificationSettingsPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "SeedayNotificationSettings"
+    public let jsName = "SeedayNotificationSettings"
+    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise)]
+
+    @objc func open(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if #available(iOS 16.0, *), let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                UIApplication.shared.open(url) { opened in
+                    if opened { call.resolve() } else { self.openAppSettings(call) }
+                }
+            } else {
+                self.openAppSettings(call)
+            }
+        }
+    }
+
+    private func openAppSettings(_ call: CAPPluginCall) {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else {
+            call.reject("settings_unavailable")
+            return
+        }
+        UIApplication.shared.open(url) { opened in
+            if opened { call.resolve() } else { call.reject("settings_unavailable") }
+        }
     }
 }
 
@@ -169,8 +199,12 @@ public class SeedayKeyboardPlugin: CAPPlugin, CAPBridgedPlugin {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(keyboardFrameChanged(_:)),
                            name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardFrameChanged(_:)),
+                           name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardHidden(_:)),
                            name: UIResponder.keyboardWillHideNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardHidden(_:)),
+                           name: UIResponder.keyboardDidHideNotification, object: nil)
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }

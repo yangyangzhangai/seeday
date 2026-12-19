@@ -1,5 +1,9 @@
 # Store Layer Guide
 
+2026-12-19 · 账号资料 `manual.weekendRuleEnabled` 仅接受布尔值，未设置时启用周末少打扰。设置页通过 `freeDayReminderTimes` 按编辑中的作息格式化周末队列，使用本地时间，预览不会写入账号。作息快照按账号保存，云端字段优先。`routineReminderActions.ts` 和 `useRoutineDay` 为前台提醒提供当地日期及休息日判断，跨日和回到前台时更新，清理后丢弃旧请求。
+
+2026-12-19 · `useNotificationPermissionStore` 仅在内存保存系统通知权限。refresh 只接受最近一次查询结果，enable 防止重复打开设置。设备权限与账号作息开关分开，沿用 useReminderSystem 原有的前台检查，恢复权限不再额外触发重排。
+
 2026-12-18 · 图片补传沿用账号和图片位置校验，上传缓存有效期与首次上传一致，均为 0。
 
 2026-12-18 · `paymentActions.ts` 统一导出当前支付适配器，`membershipActions.ts` 从服务端刷新会员。账号资料写入和授权决定按用户串行提交，只有显式授权或拒绝、撤回重试能写入授权字段。图片补传会复核会话、账号及图片位置，只保存私有对象引用。

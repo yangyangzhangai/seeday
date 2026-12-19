@@ -1,29 +1,17 @@
+// DOC-DEPS: src/features/chat/README.md -> src/services/native/keyboardService.ts
 import React from 'react';
-import { useTranslation } from 'react-i18next';
-import { Activity, ArrowUp, BookOpen, Clock3, MessageCircle, User, Wand2 } from 'lucide-react';
-import { useNavigate, useLocation } from 'react-router-dom';
 import { triggerLightHaptic } from '../../lib/haptics';
+import { useTranslation } from 'react-i18next';
+import { Activity, ArrowUp, Wand2 } from 'lucide-react';
 import {
-  APP_GLASS_BUTTON_BASE_STYLE,
   APP_GREEN_GLASS_BUTTON_STYLE,
   APP_GREEN_GLASS_TEXT,
 } from '../../lib/modalTheme';
-
-const SAGE_GREEN_DEEP = '#5F7A63';
-const SAGE_GREEN = '#8FAF92';
-const NAV_CARD_BG = 'rgba(255,255,255,0.30)';
 
 const blueGlowBg =
   'linear-gradient(135deg, rgba(219,234,254,0.95) 0%, rgba(191,219,254,0.90) 45%, rgba(147,197,253,0.72) 100%) padding-box, linear-gradient(140deg, rgba(147,197,253,0.52) 0%, rgba(239,246,255,0.95) 55%, rgba(255,255,255,0.98) 100%) border-box';
 const blueGlowBorder = '0.5px solid transparent';
 const blueGlowShadow = '0 6px 14px rgba(59,130,246,0.14)';
-
-const NAV_ITEMS = [
-  { icon: MessageCircle, path: '/chat' },
-  { icon: Clock3, path: '/growth' },
-  { icon: BookOpen, path: '/report' },
-  { icon: User, path: '/profile' },
-];
 
 interface ChatInputBarProps {
   input: string;
@@ -51,18 +39,11 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
   inputError,
 }) => {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
   const disabled = isLoading || isReadOnly;
   const hasInput = input.trim().length > 0;
 
   return (
-    <div style={{
-      position: 'fixed', left: '50%', transform: 'translateX(-50%)',
-      width: '100%', maxWidth: 960, zIndex: 30, pointerEvents: 'none',
-      bottom: 'var(--keyboard-height, 0px)',
-      transition: 'bottom 180ms ease-out',
-    }}>
+    <div className="chat-input-dock">
       <div style={{
         background: 'linear-gradient(to top, rgba(252,250,247,0.58) 55%, rgba(252,250,247,0))',
         paddingTop: 24, pointerEvents: 'none',
@@ -127,7 +108,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
               disabled={disabled}
               className="app-form-text"
               style={{
-                flex: 1, background: 'transparent', border: 'none', outline: 'none',
+                flex: '1 1 0%', minWidth: 0, background: 'transparent', border: 'none', outline: 'none',
                 color: '#0f172a',
               }}
             />
@@ -159,50 +140,6 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({
           </div>
         </div>
 
-        {/* Nav bar */}
-        <div className="chat-input-bottom-nav" style={{ paddingLeft: 'var(--app-page-gutter-x)', paddingRight: 'var(--app-page-gutter-x-right)', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 8px)', pointerEvents: 'auto' }}>
-          <nav style={{
-            width: '100%', height: 64, borderRadius: 9999,
-            display: 'flex', alignItems: 'center', justifyContent: 'space-around', padding: '0 8px',
-            background: NAV_CARD_BG,
-            backdropFilter: 'blur(20px) saturate(140%)',
-            WebkitBackdropFilter: 'blur(20px) saturate(140%)',
-            border: '1px solid rgba(255,255,255,0.58)',
-            boxShadow: '0 0 12px rgba(255,255,255,0.20), inset 0 1px 1px rgba(255,255,255,0.55)',
-          }}>
-            {NAV_ITEMS.map((item) => {
-              const active = pathname === item.path || (item.path === '/chat' && pathname === '/');
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.path}
-                  onClick={() => {
-                    triggerLightHaptic();
-                    navigate(item.path);
-                  }}
-                  style={{
-                    width: 52, height: 52, borderRadius: '50%', border: 'none', cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    transition: 'all 0.2s',
-                    background: active ? '#ffffff' : 'transparent',
-                    backdropFilter: active ? 'blur(20px) saturate(140%)' : 'none',
-                    WebkitBackdropFilter: active ? 'blur(20px) saturate(140%)' : 'none',
-                    boxShadow: active
-                      ? 'inset 0 2px 8px rgba(255,255,255,0.9), 0 10px 22px rgba(15,23,42,0.16), 0 0 0 1px rgba(255,255,255,0.9)'
-                      : 'none',
-                    transform: active ? 'scale(1.08)' : 'scale(1)',
-                  }}
-                >
-                  <Icon
-                    size={26}
-                    strokeWidth={2}
-                    color={active ? SAGE_GREEN_DEEP : SAGE_GREEN}
-                  />
-                </button>
-              );
-            })}
-          </nav>
-        </div>
       </div>
 
       {/* Spin animation for loading */}
