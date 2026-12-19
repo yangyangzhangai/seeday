@@ -1,5 +1,13 @@
 # Seeday 送审 A 角色源码审核记录
 
+## 2026-12-19 · iOS 27 启动闪退复核
+
+- TestFlight 1.0 (63) 在 iOS 27.2.1 上触发 UIKit 的 `UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`。日志 UUID 与归档符号一致，原包使用 iOS 27.3 SDK 且缺少场景配置。[Apple 迁移说明](https://developer.apple.com/documentation/uikit/transitioning-to-the-uikit-scene-based-life-cycle)
+- 1.0 (64) 使用单窗口场景，保留 Main 和四个自定义插件。冷启动与运行中收到的 URL、通用链接均转交 Capacitor。无数据库、账号存储或第三方插件改动。
+- 执行 `python3 scripts/check-ios-launch.py "<归档路径>"`，63 按预期失败，64 通过。64 本地签名及隐私清单检查通过。与 63 对照，213 个网页资源、编译后的图标和 Assets.car 一致。
+- 独立目录的 Debug 首次和增量编译均通过，未见 priors 或未分配图标警告。原 Xcode 缓存未清除。相机、通知及 Cordova 依赖警告保留，原生扫描仍标记 Capacitor 的既有方法，需另行评估。
+- 用户已在真机确认修复版可以启动并登录，原启动闪退复测通过。Xcode 的归档分发记录显示上传号 64。本次反馈未单独确认前后台切换、登录回调及键盘交互。
+
 ## 2026-12-18 · 公开网页及隐私改动合并复核
 
 基线为 main `c670508`，对照审核员 A 工作备份 `b6dc610`。保留已合入的订阅、举报、隐私清单和 iOS 构建限制。
