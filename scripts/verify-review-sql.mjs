@@ -184,6 +184,7 @@ async function legacySandbox() {
   await lookup({ ...tx, signed: 3 }, 'isolated', []);
   await lookup({ ...tx, token: b }, 'conflict');
   await checkLegacyProtection(user, expired, tx, lookup);
+  await checkLegacyReplacement(user, expired, tx, lookup);
   await lookup({ ...tx, signed: 4 }, 'applied');
   await scalar("select raw_app_meta_data->>'membership_environment' from auth.users where id='" + user + "'", 'sandbox');
   await scalar("select plan_snapshot from user_account_state where user_id='" + user + "'", 'plus');
@@ -192,7 +193,12 @@ async function legacySandbox() {
 
 async function checkLegacyProtection(user, expired, tx, lookup) {
   const protectedPlans = [
-    { membership_source: 'stripe' }, { membership_source: null }, { membership_environment: 'production' },
+    { membership_source: 'stripe' }, { membership_environment: 'production' },
+    { membership_source: 'gift', membership_expires_at: '2099-01-01T00:00:00Z' },
+    { membership_source: 'gift', membership_expires_at: null },
+    { membership_source: null, membership_expires_at: null, membership_original_transaction_id: 'old' },
+    { membership_source: null, membership_expires_at: null, membership_transaction_id: 'old-tx' },
+    { membership_source: null, membership_expires_at: null, membership_product_id: 'old-product' },
     ...[null, 'infinity', '-infinity', 'yesterday', '2020-02-31T00:00:00Z', '2099-01-01T00:00:00Z']
       .map(membership_expires_at => ({ membership_expires_at })),
   ];
@@ -209,6 +215,41 @@ async function checkLegacyProtection(user, expired, tx, lookup) {
   await db.query("select claim_iap_subscription('production','production-chain',$1)", [user]);
   await lookup(tx, 'isolated');
   await db.exec('rollback');
+}
+
+async function checkBarePlus(user, tx, lookup) {
+  await db.exec('begin');
+  await db.query('update auth.users set raw_app_meta_data=$1 where id=$2', [{ membership_plan: 'plus' }, user]);
+  const event = { ...tx, type: 'SUBSCRIBED', uuid: 'bare', signed: 5, purchased: 2, transaction_id: 'renewed' };
+  await lookup({ ...event, uuid: 'past', signed: 4, expires: '2020-06-01T00:00:00Z' }, 'isolated');
+  await lookup(event, 'applied');
+  await scalar("select raw_app_meta_data->>'membership_environment' from auth.users where id='" + user + "'", 'sandbox');
+  await db.exec('rollback');
+}
+
+async function checkLegacyReplacement(user, expired, tx, lookup) {
+  await checkBarePlus(user, tx, lookup);
+  const marker = { membership_plan: 'plus' };
+  for (const meta of [marker, { ...expired, membership_source: 'gift' }, { ...expired, membership_source: null }]) {
+    await db.exec('begin');
+    await db.query('update auth.users set raw_app_meta_data=$1 where id=$2', [meta, user]);
+    const notification = { ...tx, type: 'SUBSCRIBED', uuid: 'initial', signed: 4 };
+    await lookup(notification, 'isolated', []);
+    await lookup({ ...tx, signed: 5 }, 'stale');
+    const { rows } = await db.query(`
+      select raw_app_meta_data->>'membership_environment' as env,
+        raw_app_meta_data->>'membership_source' as source,
+        (raw_app_meta_data->>'membership_expires_at')::timestamptz = l.expires as paid_until,
+        s.plan_snapshot as plan, s.plan_expires_at = l.expires as synced
+      from auth.users u join user_account_state s on s.user_id=u.id
+      join iap_subscription_owners o on o.user_id=u.id
+      join iap_latest l using(environment,original_id) where u.id=$1`, [user]);
+    assert.deepEqual(rows, [{ env: 'sandbox', source: 'iap', paid_until: true, plan: 'plus', synced: true }]);
+    checks++;
+    await lookup({ ...notification, uuid: 'refund', type: 'REFUND', signed: 6, expires: null }, 'applied');
+    await scalar("select plan_snapshot from user_account_state where user_id='" + user + "'", 'free');
+    await db.exec('rollback');
+  }
 }
 
 async function subscriptions() {

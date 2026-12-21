@@ -64,7 +64,7 @@
 1. 先按[审核记录](SEEDAY_B_CODE_AUDIT.md)核对其他审核改动的迁移顺序。在隔离库执行[只读检查](../scripts/seeday_review_preflight.sql)，依次核实或安装 [账号状态](../scripts/user_account_state_schema.sql)、[原始交易归属](../scripts/iap_subscription_owners.sql)、[生命周期](../scripts/iap_lifecycle.sql)。用有权更新 auth.users 的迁移角色。复查匿名、登录角色无法调用 RPC，service_role 可以。验收后再同步生产。
 2. Vercel 服务端配置 Supabase URL、anon key、service role 和 `APPLE_IAP_ISSUER_ID`、`APPLE_IAP_KEY_ID`、`APPLE_IAP_PRIVATE_KEY`、`APPLE_IAP_BUNDLE_ID`、`APPLE_IAP_APP_ID`（ASC 中的数字 Apple ID）。确认月付年付商品与当前包一致。私钥使用 App Store Server API 凭证，和 Apple 登录分开。缺少配置或数据库函数时购买、恢复可能失败。
 3. `APPLE_IAP_SANDBOX_USERS` 只填写专用沙盒、TestFlight 和审核演示账号的 **Seeday 用户 UUID**，用逗号分隔。默认空，沙盒仅记账，客户端激活返回 403。测试账号不得混用真实订阅。沙盒交易不能覆盖已有生产交易或 Stripe 权益。测试完清理专用账号并撤下名单，移出名单不会清空已有快照。
-   - 2026-12-19 · 旧 Plus 记录缺少环境时，只有来源为 IAP、带时区的到期时间明确已过期、账号在名单内且名下已有有效沙盒交易，才允许更新权益。生产归属仍优先。缺少账号标识的未绑定交易仍需单独核对归属。
+   - 2026-12-21 · 对缺少环境的旧 Plus，白名单账号有已验签、归属匹配且有效的沙盒交易时，允许替换已明确过期的旧记录（含活动赠送），也允许替换没有来源、到期时间、交易号、原始交易号和商品号的历史标记。保留生产归属、Stripe、尚未到期、日期异常和有来源或交易信息却缺少到期时间的记录。测试规则不改变正式购买。缺少账号标识的未绑定交易仍需单独核对归属。
    - 已安装旧版的项目需重新执行 [iap_lifecycle.sql](../scripts/iap_lifecycle.sql)。脚本只更新结构、权限和函数，下一次有效验单或通知才更新会员。用 [内存库回归](../scripts/verify-review-sql.mjs) 及 TestFlight 分别验证新购、恢复和跨账号拒绝。
 4. 部署相同提交后，从公网向两个地址分别 POST 空 JSON，应直接返回 400。若返回 401 仍是用户鉴权路径，3xx 需排查域名、代理和 TLS。2026-12-17 部署前探测中裸域名 308 跳回自身，www 两个地址均为 401，故 iOS 也改用 www。核对实际构建环境覆盖值，重新打包。
 

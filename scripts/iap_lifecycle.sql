@@ -97,7 +97,8 @@ $$;
 revoke all on function public.project_iap_state(uuid,text,jsonb,text) from public, anon, authenticated, service_role;
 
 -- Called after recording the verified event, while the user's Auth row is locked.
--- Only a live sandbox entitlement can replace an explicitly expired legacy IAP.
+-- A live, verified sandbox entitlement can replace an expired plan or a bare
+-- legacy Plus flag. Never infer expiry for a recorded grant or purchase.
 create or replace function public.iap_sandbox_allowed(uid uuid, meta jsonb, testers text[])
 returns boolean language plpgsql security invoker set search_path = '' as $$
 declare
@@ -109,10 +110,14 @@ begin
     then return false; end if;
   if meta->>'membership_plan' is distinct from 'plus' or meta->>'membership_environment' is not null
     then return true; end if;
-  if meta->>'membership_source' is distinct from 'iap' or expiry is null
-    or expiry !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?([Zz]|[+-][0-9]{2}:?[0-9]{2})$'
-    then return false; end if;
-  if expiry::timestamptz > now() then return false; end if;
+  if expiry is null then
+    if meta->>'membership_source' is not null or meta->>'membership_transaction_id' is not null
+      or meta->>'membership_original_transaction_id' is not null
+      or meta->>'membership_product_id' is not null then return false; end if;
+  else
+    if expiry !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?([Zz]|[+-][0-9]{2}:?[0-9]{2})$'
+      or expiry::timestamptz > now() then return false; end if;
+  end if;
   return exists (
     select 1 from public.iap_latest l join public.iap_subscription_owners o using(environment,original_id)
     where o.user_id=uid and l.environment='sandbox' and l.expires>now()
