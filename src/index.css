@@ -263,6 +263,17 @@ img {
   overflow: auto;
 }
 
+/* Native keyboard and VisualViewport may describe the same obscured area. */
+.stardust-viewport {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+  top: max(var(--app-modal-gutter-top), calc(var(--reply-top, 0px) + 8px));
+  right: var(--app-modal-gutter-x-right);
+  bottom: max(var(--app-modal-gutter-bottom), calc(8px + var(--keyboard-height, 0px)), calc(8px + var(--reply-bottom, 0px)));
+  left: var(--app-modal-gutter-x);
+}
+
 .app-viewport-fixed {
   position: fixed;
   inset: 0;
