@@ -34,11 +34,11 @@ import { formatUserFacingDiagnostic, logDiagnostic } from '../lib/diagnostics';
 
 const DOMAIN_FETCH_FRESHNESS_MS = 60_000;
 const ANNOTATION_DAILY_LIMIT_BY_DROP_RATE: Record<AnnotationDropRate, number> = {
-  low: 3,
+  low: 5,
   medium: 5,
   high: 8,
 };
-const PLUS_ANNOTATION_DAILY_LIMIT = 9999;
+const PLUS_ANNOTATION_DAILY_LIMIT = 99;
 const DOMAIN_REFRESH_CONCURRENCY = 2;
 
 export const DEFAULT_MEMBERSHIP_STATE: MembershipState = { plan: 'free', isPlus: false, source: 'default_free' };
@@ -61,7 +61,7 @@ export function getAnnotationConfigFromPreferences(
     enabled: preferences.aiModeEnabled,
     dailyLimit: isPlus
       ? PLUS_ANNOTATION_DAILY_LIMIT
-      : (ANNOTATION_DAILY_LIMIT_BY_DROP_RATE[preferences.annotationDropRate] ?? 3),
+      : (ANNOTATION_DAILY_LIMIT_BY_DROP_RATE[preferences.annotationDropRate] ?? 5),
     dropRate: preferences.annotationDropRate,
   };
 }

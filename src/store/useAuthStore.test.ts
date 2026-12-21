@@ -33,24 +33,24 @@ describe('useAuthStore membership helpers', () => {
       ),
     ).toEqual({
       enabled: true,
-      dailyLimit: 9999,
+      dailyLimit: 99,
       dropRate: 'low',
     });
   });
 
-  it('keeps free-user annotation quota tied to drop rate', () => {
+  it.each(['low', 'medium'] as const)('limits free accounts to five annotations at %s', (rate) => {
     expect(
       getAnnotationConfigFromPreferences(
         {
           aiModeEnabled: true,
-          annotationDropRate: 'medium',
+          annotationDropRate: rate,
         },
         false,
       ),
     ).toEqual({
       enabled: true,
       dailyLimit: 5,
-      dropRate: 'medium',
+      dropRate: rate,
     });
   });
 });

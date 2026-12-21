@@ -15,7 +15,7 @@
 
 ## 2. 客户端限制
 
-[会员动作](../src/store/membershipActions.ts) 在购买与恢复成功后读取账号。每 30 秒检查到期，进入前台和前台每五分钟刷新服务端状态。Free 偏好收口至 Van、low，批注上限 3 次/天。Plus 批注上限 9999。见 [偏好](../src/store/authPreferenceHelpers.ts)和[运行配置](../src/store/authStoreRuntimeHelpers.ts)。以下是功能界面门控，第三方 AI 另需当前版本同意。服务端单独授权的范围须逐接口验证。
+[会员动作](../src/store/membershipActions.ts) 在购买与恢复成功后读取账号。每 30 秒检查到期，进入前台和前台每五分钟刷新服务端状态。Free 偏好收口至 Van、low，每日批注上限为 5 条。Plus 每日批注上限为 99 条。见 [偏好](../src/store/authPreferenceHelpers.ts)和[运行配置](../src/store/authStoreRuntimeHelpers.ts)。以下是功能界面门控，第三方 AI 另需当前版本同意。服务端单独授权的范围须逐接口验证。
 
 ## 3. 普通功能 vs 会员功能对齐表
 
