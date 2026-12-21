@@ -12,19 +12,19 @@ describe('classifyLiveInput zh seed and regression cases', () => {
   it('defaults punct-only input to standalone mood', () => {
     const result = classify('。。。');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies standalone mood case: 好累', () => {
     const result = classify('好累');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies standalone mood case: 难过了', () => {
     const result = classify('难过了');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies new activity case: 开会', () => {
@@ -50,7 +50,7 @@ describe('classifyLiveInput zh seed and regression cases', () => {
   it('defaults ambiguous short text to mood: 有点乱', () => {
     const result = classify('有点乱');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('keeps happy mood evidence on a new activity', () => {
@@ -70,13 +70,13 @@ describe('classifyLiveInput zh seed and regression cases', () => {
   it('normalizes trailing particles and keeps mood classification', () => {
     const result = classify('好累啊');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('forces short pure mood phrase to high standalone mood: 我很紧张', () => {
     const result = classify('我很紧张');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
     expect(result.confidence).toBe('high');
     expect(result.reasons).toContain('short_pure_mood_override');
   });
@@ -84,7 +84,7 @@ describe('classifyLiveInput zh seed and regression cases', () => {
   it('forces colloquial short mood phrase to high standalone mood: 心情好好', () => {
     const result = classify('心情好好');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
     expect(result.confidence).toBe('high');
     expect(result.reasons).toContain('short_pure_mood_override');
   });
@@ -92,13 +92,13 @@ describe('classifyLiveInput zh seed and regression cases', () => {
   it('classifies colloquial status phrase as mood: 状态还行', () => {
     const result = classify('状态还行');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('does not force short pure mood override when time anchor exists: 刚才好累', () => {
     const result = classify('刚才好累');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
     expect(result.reasons).not.toContain('short_pure_mood_override');
   });
 });
@@ -313,13 +313,13 @@ describe('classifyLiveInput context bias', () => {
   it('treats weak completion as mood signal without context linking when no recent context', () => {
     const result = classify('终于松口气了');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('keeps weak completion as standalone mood with ongoing context', () => {
     const result = classify('终于松口气了', contextWithWriting);
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
     expect(result.relatedActivityId).toBe('a-write');
   });
 
@@ -390,11 +390,11 @@ describe('classifyLiveInput additional regression set', () => {
     { input: '开门', kind: 'activity', internalKind: 'new_activity' },
     { input: '下楼', kind: 'activity', internalKind: 'new_activity' },
     { input: '下饺子', kind: 'activity', internalKind: 'new_activity' },
-    { input: '好烦', kind: 'mood', internalKind: 'standalone_mood' },
-    { input: '很焦虑', kind: 'mood', internalKind: 'standalone_mood' },
-    { input: '今天状态很差', kind: 'mood', internalKind: 'standalone_mood' },
-    { input: '没精神', kind: 'mood', internalKind: 'standalone_mood' },
-    { input: '乱', kind: 'mood', internalKind: 'standalone_mood' },
+    { input: '好烦', kind: 'mood', internalKind: 'mood_candidate' },
+    { input: '很焦虑', kind: 'mood', internalKind: 'mood_candidate' },
+    { input: '今天状态很差', kind: 'mood', internalKind: 'mood_candidate' },
+    { input: '没精神', kind: 'mood', internalKind: 'mood_candidate' },
+    { input: '乱', kind: 'mood', internalKind: 'mood_candidate' },
   ];
 
   for (const testCase of cases) {
@@ -429,7 +429,7 @@ describe('classifyLiveInput gold-driven zh regressions', () => {
   it('does not treat ack-like short reply as activity: 好的', () => {
     const result = classify('好的');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('recognizes place-based activity: 去健身房', () => {
@@ -444,19 +444,19 @@ describe('classifyLiveInput gold-driven zh regressions', () => {
 
   it('keeps pure mood phrase as standalone mood: 很开心', () => {
     const result = classify('很开心');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('recognizes newly added mood slang: 蚌埠住了', () => {
     const result = classify('蚌埠住了');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('recognizes newly added anxious word: 焦灼', () => {
     const result = classify('我现在很焦灼');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('selects new_activity for activity plus bodily feeling: 写代码写到头疼', () => {
@@ -471,72 +471,72 @@ describe('classifyLiveInput gold-driven zh regressions', () => {
 
   it('does not classify negative intention as new activity: 不想开会', () => {
     const result = classify('不想开会');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('does not classify plan statement as new activity: 明天要开会', () => {
     const result = classify('明天要开会');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('intercepts no-output sentence as standalone mood: 今天没有产出', () => {
     const result = classify('今天没有产出');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('intercepts no-output sentence as standalone mood: 没产出', () => {
     const result = classify('没产出');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('treats inability phrasing as mood: 学不下去了', () => {
     const result = classify('学不下去了');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('treats inability phrasing as mood: 看不进去', () => {
     const result = classify('看不进去');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('treats inability phrasing as mood: 写不动了', () => {
     const result = classify('写不动了');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('treats inability phrasing as mood: 干不下去', () => {
     const result = classify('干不下去');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('treats low-motivation phrasing as mood: 学习提不起劲', () => {
     const result = classify('学习提不起劲');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('does not over-trigger activity for 学期 in mood sentence', () => {
     const result = classify('这学期压力好大');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('does not over-trigger activity for 看起来 in mood sentence', () => {
     const result = classify('今天看起来状态很差');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('does not over-trigger activity for 练习惯 in neutral sentence', () => {
     const result = classify('我想先练习惯再说');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('biases short evaluative phrase to last activity when context exists: 爽', () => {
@@ -549,13 +549,13 @@ describe('classifyLiveInput gold-driven zh regressions', () => {
         isOngoing: false,
       },
     });
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('blocks planned activity before activity detection: 明天要去开会', () => {
     const result = classify('明天要去开会');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies go+place as new activity: 去公园', () => {
@@ -585,19 +585,19 @@ describe('classifyLiveInput gold-driven zh regressions', () => {
   it('blocks planned go+place: 待会去公园', () => {
     const result = classify('待会去公园');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('blocks planned go+place: 明天去博物馆', () => {
     const result = classify('明天去博物馆');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('blocks negated not-occurred go+place: 想去公园但没去', () => {
     const result = classify('想去公园但没去');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('keeps happened shell go+place as activity: 刚去超市回来', () => {
@@ -621,7 +621,7 @@ describe('classifyLiveInput gold-driven zh regressions', () => {
 
   it('emits evidence entries for planned interception', () => {
     const result = classify('明天去博物馆');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
     expect(result.evidence?.some((item) => item.reasonCode === 'matched_future_or_planned_signal')).toBe(true);
   });
 
@@ -655,9 +655,9 @@ describe('classifyLiveInput gold-driven zh regressions', () => {
     expect(result.internalKind).toBe('new_activity');
   });
 
-  it('selects standalone_mood when mood evidence wins: 写完报告了，终于松口气', () => {
+  it('selects mood_candidate when mood evidence wins: 写完报告了，终于松口气', () => {
     const result = classify('写完报告了，终于松口气');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('selects new_activity in result-eval phrasing: 午休睡得很好', () => {

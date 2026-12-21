@@ -1,4 +1,5 @@
 import { writeMessage } from './messageWrites';
+import { latestActivityFor, normalizeAttachedMoodTimeline, sameRecordDay, isActivity } from '../lib/attachedMoodTimeline';
 import { captureStorageGuard } from './storageScope';
 import { v4 as uuidv4 } from 'uuid';
 import { supabase } from '../api/supabase';
@@ -10,7 +11,7 @@ import { useMoodStore } from './useMoodStore';
 import type { Message, SendMessageOptions } from './useChatStore.types';
 import { classifyLiveInput } from '../services/input/liveInputClassifier';
 import { getLiveInputContext } from '../services/input/liveInputContext';
-import type { LiveInputClassification } from '../services/input/types';
+import type { RecordInputClassification } from '../services/input/types';
 import { recordLiveInputClassification } from '../services/input/liveInputTelemetry';
 import { emitLiveInputClassificationTelemetry } from '../services/input/liveInputTelemetryCloud';
 import type { SupportedLang } from '../services/input/lexicon/getLexicon';
@@ -33,6 +34,7 @@ interface MessagePatch {
   duration?: number;
   isActive?: boolean;
   detached?: boolean;
+  moodDescriptions?: Message['moodDescriptions'];
 }
 
 interface ReclassifyResult {
@@ -43,7 +45,7 @@ interface ReclassifyResult {
 }
 
 export interface AutoRecognizedInputResult {
-  classification: LiveInputClassification;
+  classification: RecordInputClassification;
   messageId: string | null;
 }
 
@@ -90,7 +92,7 @@ function findLatestMessageIndex(messages: Message[]): number {
 function findPreviousActivityIndex(messages: Message[], fromIndex: number): number {
   for (let i = fromIndex - 1; i >= 0; i--) {
     const message = messages[i];
-    if (!message.isMood) {
+    if (isActivity(message) && sameRecordDay(message.timestamp, messages[fromIndex].timestamp)) {
       return i;
     }
   }
@@ -171,7 +173,7 @@ function buildActivityToMoodReclassify(messages: Message[], targetIndex: number)
     activityType: 'mood',
     duration: undefined,
     isActive: false,
-    detached: true,
+    detached: false,
   };
   patches.push({
     id: target.id,
@@ -179,7 +181,7 @@ function buildActivityToMoodReclassify(messages: Message[], targetIndex: number)
     activityType: 'mood',
     duration: undefined,
     isActive: false,
-    detached: true,
+    detached: false,
   });
 
   const previousActivityIndex = findPreviousActivityIndex(messages, targetIndex);
@@ -225,6 +227,7 @@ export function buildRecentReclassifyResult(
     return null;
   }
 
+  messages = [...messages].sort((a, b) => a.timestamp - b.timestamp);
   const targetIndex = messages.findIndex((message) => message.id === messageId);
   if (targetIndex < 0) {
     return null;
@@ -242,26 +245,52 @@ export function buildRecentReclassifyResult(
     return null;
   }
 
-  if (nextKind === 'activity') {
-    return buildMoodToActivityReclassify(messages, targetIndex, moodNoteMetaMap);
-  }
+  if (nextKind === 'mood' && findPreviousActivityIndex(messages, targetIndex) < 0) return null;
+  const result = nextKind === 'activity'
+    ? buildMoodToActivityReclassify(messages, targetIndex, moodNoteMetaMap)
+    : buildActivityToMoodReclassify(messages, targetIndex);
+  return attachReclassifiedNotes(result, messages, target, nextKind);
+}
 
-  return buildActivityToMoodReclassify(messages, targetIndex);
+function attachReclassifiedNotes(result: ReclassifyResult, before: Message[], target: Message, kind: ReclassifyKind): ReclassifyResult {
+  const originalParent = before.find(message => message.moodDescriptions?.some(note => note.id === target.id));
+  if (kind === 'activity' && originalParent) {
+    result.previousActivityMoodAttachmentToClear = originalParent.id;
+  }
+  const updatedMessages = normalizeAttachedMoodTimeline(result.updatedMessages);
+  const patches = new Map(result.patches.map(patch => [patch.id, patch]));
+  for (const message of updatedMessages) {
+    const original = before.find(item => item.id === message.id);
+    if (JSON.stringify(original?.moodDescriptions) === JSON.stringify(message.moodDescriptions)) continue;
+    const patch = patches.get(message.id) ?? {
+      id: message.id, isMood: !!message.isMood, activityType: message.activityType ?? 'life',
+      duration: message.duration, isActive: message.isActive, detached: message.detached,
+    };
+    patches.set(message.id, { ...patch, moodDescriptions: message.moodDescriptions ?? null });
+  }
+  return { ...result, updatedMessages, patches: [...patches.values()] };
 }
 
 export async function persistReclassifiedMessages(userId: string, patches: MessagePatch[]): Promise<void> {
+  const current = captureStorageGuard();
   for (const patch of patches) {
-    await supabase
-      .from('messages')
-      .update({
-        is_mood: patch.isMood,
-        activity_type: patch.activityType,
-        duration: patch.duration ?? null,
-        is_active: patch.isActive ?? false,
-        detached: patch.detached ?? false,
-      })
-      .eq('id', patch.id)
-      .eq('user_id', userId);
+    if (!current(userId)) return;
+    await writeMessage(userId, patch.id, async () => {
+      if (!current(userId)) return;
+      const { error } = await supabase
+        .from('messages')
+        .update({
+          is_mood: patch.isMood,
+          activity_type: patch.activityType,
+          duration: patch.duration ?? null,
+          is_active: patch.isActive ?? false,
+          detached: patch.detached ?? false,
+          ...(patch.moodDescriptions !== undefined ? { mood_descriptions: patch.moodDescriptions } : {}),
+        })
+        .eq('id', patch.id)
+        .eq('user_id', userId);
+      if (error) throw new Error(error.message);
+    });
   }
 }
 
@@ -302,44 +331,37 @@ export function applyReclassifyMoodSideEffects(
   }
 }
 
-export function classifyAutoRecognizedInput(content: string, messages: Message[]): LiveInputClassification | null {
+export function classifyAutoRecognizedInput(content: string, messages: Message[]): RecordInputClassification | null {
   const trimmed = content.trim();
   if (!trimmed) {
     return null;
   }
 
-  const context = getLiveInputContext(messages, Date.now());
-  return classifyLiveInput(trimmed, context);
+  const now = Date.now();
+  const timeline = normalizeAttachedMoodTimeline(messages);
+  const context = getLiveInputContext(timeline, now);
+  if (context.recentActivity && !sameRecordDay(context.recentActivity.timestamp, now)) context.recentActivity = undefined;
+  const classification = classifyLiveInput(trimmed, context);
+  if (classification.kind !== 'mood') return { ...classification, internalKind: 'new_activity' };
+  const parent = latestActivityFor(timeline, context.now);
+  return parent
+    ? { ...classification, internalKind: 'mood_about_last_activity', relatedActivityId: parent.id }
+    : { ...classification, kind: 'activity', internalKind: 'new_activity', relatedActivityId: undefined };
 }
 
 export async function dispatchAutoRecognizedInput(
   content: string,
-  classification: LiveInputClassification,
+  classification: RecordInputClassification,
   sendMessage: SendMessageFn,
   sendMood: SendMoodFn,
   options?: Pick<SendMessageOptions, 'skipTimingEnd'>,
 ): Promise<string | null> {
   const trimmed = content.trim();
 
-  switch (classification.internalKind) {
-    case 'standalone_mood': {
-      const relatedActivityId = classification.relatedActivityId;
-      return sendMood(trimmed, relatedActivityId ? { relatedActivityId } : undefined);
-    }
-    case 'mood_about_last_activity': {
-      const relatedActivityId = classification.relatedActivityId;
-      return sendMood(trimmed, relatedActivityId ? { relatedActivityId } : undefined);
-    }
-    case 'new_activity':
-      return sendMessage(trimmed, undefined, {
-        skipMoodDetection: false,
-        ...options,
-      });
-    default:
-      return classification.kind === 'mood'
-        ? sendMood(trimmed)
-        : sendMessage(trimmed, undefined, options);
+  if (classification.kind === 'mood' && classification.relatedActivityId) {
+    return sendMood(trimmed, { relatedActivityId: classification.relatedActivityId });
   }
+  return sendMessage(trimmed, undefined, { skipMoodDetection: false, ...options });
 }
 
 

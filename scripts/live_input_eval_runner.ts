@@ -66,7 +66,7 @@ function main() {
   for (const sample of samples) {
     const input = String(sample.input ?? '');
     const expectedKind = String(sample.expected_kind ?? 'mood');
-    const expectedInternal = String(sample.expected_internal_kind ?? 'standalone_mood');
+    const expectedInternal = String(sample.expected_internal_kind ?? 'mood_candidate');
     const contextText = sample.last_activity_context ? String(sample.last_activity_context) : null;
 
     const context: LiveInputContext = {

@@ -60,7 +60,7 @@ describe('useChatStore integration: auto recognition and correction flow', () =>
     expect(useMoodStore.getState().moodNote['activity-eat']).toBe('吃饭好开心');
   });
 
-  it('attaches standalone mood to ongoing activity only', async () => {
+  it('attaches mood to the latest activity whether ongoing or ended', async () => {
     const base = Date.now() - 5 * 60 * 1000;
     resetChatStore([
       {
@@ -105,8 +105,8 @@ describe('useChatStore integration: auto recognition and correction flow', () =>
     await useChatStore.getState().sendAutoRecognizedInput('好累');
 
     moodState = useMoodStore.getState();
-    expect(moodState.moodNote['activity-ended']).toBeUndefined();
-    expect(moodState.moodNoteMeta['activity-ended']).toBeUndefined();
+    expect(moodState.moodNote['activity-ended']).toBe('好累');
+    expect(moodState.moodNoteMeta['activity-ended']?.linkedMoodMessageId).toBeDefined();
   });
 
   it('allows sending two activities back to back and closes the first one', async () => {

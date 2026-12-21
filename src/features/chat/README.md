@@ -1,5 +1,7 @@
 # Chat Module
 
+2026-12-20 · 时间线仅渲染 EventCard 及其附属心情。第一条心情按活动写入，后续心情挂靠同日最近活动；活动转换要求存在前一同日活动。心情直接转换为活动，取消独立心情拆分/归回。历史心情按同日时间线恢复，首条无父活动时按零时长活动展示。星尘与记录 ID 保持关联。
+
 2026-12-20 · 从活动或心情的珍藏表情打开的 `StardustCard` 只有在四行预览截断正文时才显示展开操作。切换珍藏时恢复默认预览。弹窗在安全区和键盘上方定位，长文内部滚动，关闭与展开收起操作使用 44px 触控高度。实时 `AIAnnotationBubble` 保持原有展示方式。
 
 2026-12-20 · 键盘服务以 UIKit 报告的 WebView 高度和底部交叠量计算剩余遮挡。聊天输入聚焦时按帧合并键盘与可视视口变化，通过 SeedayKeyboard.restoreViewport 校正外层原生滚动偏移，保留时间线内部位置。
@@ -22,7 +24,7 @@
 
 - Route: `/chat`
 - Main user flows:
-  - Auto-recognized record input: `sendAutoRecognizedInput()` must return exactly one of `new_activity / standalone_mood / mood_about_last_activity`
+  - Auto-recognized record input: `sendAutoRecognizedInput()` returns one of `new_activity / mood_about_last_activity`; lexical mood evidence is resolved against same-day activities
   - English local evidence uses `compromise/two` grammar plus exact matches from the latest 50 activity messages; this history is local context, not a new persisted profile or classification kind
   - Magic Pen side flow: simple single-intent input may use the local fast path; mixed activity+mood evidence is checked before short-text handling and routes the whole unsliced input to `parseMagicPenInput(...)`; AI keeps `activity / mood / todo_add / activity_backfill`
   - Complex Magic Pen AI output passes a semantic quality gate before use. Empty, low-coverage, missing-time-anchor, or under-split output keeps the original input in the existing unparsed review area and then uses the local parser where it can safely recover drafts; the app does not switch to a second AI provider
@@ -112,11 +114,11 @@
   - `openSignal` to programmatically open file picker from card action area
 - Reclassify visibility policy is now strict latest-record-only:
   - Timeline computes `latestRecordMessageId` from all `record + text` messages
-  - EventCard `allowConvertToMood` and MoodCard `allowConvertToEvent` are both gated by latest id
+  - EventCard activity-to-mood requires the latest record and a previous activity on the same day; attached notes convert directly into activities.
 - Store-level hard guard added for mood-to-event conversion:
-  - `convertMoodToEvent(moodMsgId)` returns early unless `moodMsgId` is the latest `record + text` message
+  - `convertMoodToEvent(moodMsgId)` removes the parent note and only starts timing when the note is the latest record today.
 - Timeline disappearance fix after event->mood conversion:
-  - converted message now sets `detached: true` so it remains visible as a mood card in timeline
+  - Activity-to-mood saves `detached: false` and adds the original message to the parent activity notes.
 - Timeline rendering context note (2026-04-08):
   - `TimelineView.tsx` remains the single presentation entry for event/mood cards and is the UI side integration point for annotation-side context enrichment.
 
@@ -128,7 +130,7 @@
 - `src/store/chatStoreLegacy.ts`: Legacy `activity_type` backfill helper (`queueBackfillLegacyActivityTypes`).
 - Legacy `activity_type='chat'` rows are filtered at runtime fetch boundaries and are no longer exposed as a first-class UI path.
 - `src/store/chatActions.ts`: Auto-recognition pipeline (`classify -> dispatch -> post-effects`) and reclassify timeline-repair helpers (`buildRecentReclassifyResult`, `applyReclassifyMoodSideEffects`, `persistReclassifiedMessages`).
-- `src/store/chatTimelineActions.ts` (new — 2026-03-21): Timeline write actions extracted via `createChatTimelineActions(set, get)` factory: `insertActivity`, `updateActivity`, `deleteActivity`, `updateMessageDuration`, `updateMessageImage`, `detachMoodFromEvent`, `reattachMoodToEvent`, `convertMoodToEvent`, `detachMoodMessage`.
+- `src/store/chatTimelineActions.ts` (new — 2026-03-21): Timeline write actions extracted via `createChatTimelineActions(set, get)` factory: `insertActivity`, `updateActivity`, `deleteActivity`, `updateMessageDuration`, `updateMessageImage`, `convertMoodToEvent`.
 - `src/store/chatStoreRuntime.ts`: Small runtime-only helpers for day-rollover refresh, legacy-row filtering, and manual-end timer bookkeeping so `useChatStore` stays under the hard max-lines gate.
 - `src/store/useChatStore.ts`: State entry + persist config + orchestration layer. Uses `...createChatTimelineActions(set, get)` to compose timeline actions. Does not contain business logic directly.
 - `src/store/chatHelpers.ts`: Date helpers and DB row mappers (`getLocalDateString`, `mapDbRowToMessage`).
@@ -136,7 +138,7 @@
 Deletion consistency:
 
 - `deleteActivity()` removes the message from the active timeline and all date-cache buckets, clears its mood metadata and queued `mood.upsert` writes, then deletes the cloud mood row before the cloud message row.
-- Standalone mood cards remain normal `messages` rows with `is_mood=true`; parent verification never treats them as parentless solely because they are moods.
+- Attached moods remain normal `messages` rows with `is_mood=true`; historical detached rows remain readable for compatibility.
 
 `src/store/useChatStore.ts` line count: 830 → 721 (as of 2026-03-24).
 

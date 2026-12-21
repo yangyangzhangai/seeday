@@ -1,11 +1,15 @@
 # DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/SEEDAY_DEV_SPEC.md -> docs/ACTIVITY_MOOD_AUTO_RECOGNITION.md -> src/features/chat/README.md -> src/features/growth/GrowthPage.tsx -> src/features/report/README.md
 
+## 2026-12-20 · 普通记录最终写入规则
+
+普通聊天记录只有 `new_activity` 和 `mood_about_last_activity` 两种写入结果。词库和语义分类器仍判断情绪表达（`mood_candidate` 仅是写入前的情绪识别证据），写入前统一解析为同日最近活动的附属心情；无可挂靠活动时按普通活动写入。魔法笔仍拆分情绪表达，实际写入复用该规则。独立心情卡片与拆分、归回行为已经取消。以下旧规则仅用于理解词法分类证据和历史版本。
+
 ## 2026-07-16 Current Decision Override
 
 > 本节是当前代码与产品口径；与下方历史 session 段落冲突时，以本节为准。
 
-1. 普通记录输入的本地分类器严格只有三种 `internalKind`：`new_activity`、`standalone_mood`、`mood_about_last_activity`。
-2. 普通分类器不再存在专用“活动附带心情”类型；活动词和心情词可以同时成为证据，但整句仍三选一。
+1. 普通记录输入的词法识别阶段有三种 `internalKind`：`new_activity`、`mood_candidate`、`mood_about_last_activity`。
+2. 普通分类器不再存在专用“活动附带心情”类型；活动词和心情词可以同时成为证据，整句词法阶段三选一，写入阶段两选一。
 3. 魔法笔保留本地快速通道，清楚的单一活动或单一心情可以直接写入。
 4. 混合证据检查位于短句快速判断之前；只要同时出现活动和心情证据，无论多短，都进入魔法笔 AI。
    英语本地证据包含 `compromise/two` 语法和精确活动历史；纯短名词仅为中置信活动，不会绕过 high-confidence 快速通道门槛。

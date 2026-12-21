@@ -1,4 +1,8 @@
 # DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> docs/ACTIVITY_MOOD_AUTO_RECOGNITION.md -> docs/ACTIVITY_LEXICON.md
+
+## 2026-12-20 · 普通记录最终写入规则
+
+普通聊天记录只有 `new_activity` 和 `mood_about_last_activity` 两种写入结果。词库和语义分类器仍判断情绪表达（`mood_candidate` 仅是写入前的情绪识别证据），写入前统一解析为同日最近活动的附属心情；无可挂靠活动时按普通活动写入。魔法笔仍拆分情绪表达，实际写入复用该规则。独立心情卡片与拆分、归回行为已经取消。以下旧规则仅用于理解词法分类证据和历史版本。
 # 活动 / 心情分类当前实现审计与开源方案调研
 
 > 审计日期：2026-07-16  
@@ -6,13 +10,13 @@
 
 ## 1. 小白版结论
 
-普通聊天输入现在只做三选一：
+普通聊天词法阶段有三个判断：
 
 1. 这是一个新活动。
-2. 这是一个独立心情。
+2. 这是一个等待解析父活动的心情候选。
 3. 这是上一条活动过程中产生的心情。
 
-系统没有“未识别”出口，也没有普通输入的“活动附带心情”第四类。一句话里即使同时有活动和心情，活动词与心情词只是分别加分，最后仍选三类中的一个。
+系统没有“未识别”出口，也没有普通输入的“活动附带心情”第四类。一句话里即使同时有活动和心情，活动词与心情词只是分别加分，最后解析为活动或附属心情。
 
 魔法笔不同。它负责把复杂句拆开，所以 AI 仍保留 `activity / mood / todo_add / activity_backfill` 四类。魔法笔可以把拆出的心情段附到活动草稿，但这不需要普通分类器的第四种类型。
 
@@ -62,11 +66,11 @@ flowchart TD
 
 写入：调用 `sendMessage(..., { skipMoodDetection: false })`。普通活动写入仍会运行已有的自动心情标签检测，因此“写周报写得很烦”可以是活动，同时活动卡片得到 `down` 标签，但它的分类仍只是 `new_activity`。
 
-### standalone_mood
+### mood_candidate
 
 条件：纯心情、计划或否定输入，或者最终心情分大于等于活动分。
 
-写入：调用 `sendMood()`。无证据或平分时也落到这里，因为产品要求每条输入必须有结果。
+写入：按同日最近活动解析，存在时调用 `sendMood()`，否则调用 `sendMessage()`。
 
 ### mood_about_last_activity
 
@@ -88,8 +92,8 @@ flowchart TD
 | 强完成 | +2 | 0 | 做完、finished |
 | 普通心情 | 0 | +2 | 累、开心、relieved |
 | 弱完成/评价 | 0 | +2 | 更接近状态描述 |
-| 未来/计划 | 0 | +3 | 优先返回独立心情 |
-| 否定/未发生 | 0 | +3 | 优先返回独立心情 |
+| 未来/计划 | 0 | +3 | 优先返回心情候选 |
+| 否定/未发生 | 0 | +3 | 优先返回心情候选 |
 | 上一活动偏置 | 0 | +3 | 用于关联上一活动 |
 
 置信度取两边分差：3 分以上为高，1 至 2 分为中，0 分为低。低置信度不创建第四个结果。
@@ -116,7 +120,7 @@ flowchart TD
 7. 同一活动已有词库、句式或地点证据时，不重复叠加普通语法活动分。
 8. 所有证据进入原有上下文规则和统一三选一计分。
 
-已固定回归：`get up` 词形族、`go to school`、`visited Disneyland`、`Disneyland`、`Inception` 为 `new_activity`；将来、否定和 `thinking about Disneyland` 为 `standalone_mood`。
+已固定回归：`get up` 词形族、`go to school`、`visited Disneyland`、`Disneyland`、`Inception` 为 `new_activity`；将来、否定和 `thinking about Disneyland` 为 `mood_candidate`。
 
 ### 意大利语
 

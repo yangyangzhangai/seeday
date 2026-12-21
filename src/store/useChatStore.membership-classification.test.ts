@@ -35,7 +35,6 @@ function resetChatStore() {
   useChatStore.setState({
     messages: [],
     lastActivityTime: null,
-    isMoodMode: false,
     isLoading: false,
     hasInitialized: true,
     oldestLoadedDate: null,

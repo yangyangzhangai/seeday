@@ -5,7 +5,7 @@ export type LiveInputKind = 'activity' | 'mood';
 
 export type InternalLiveInputKind =
   | 'new_activity'
-  | 'standalone_mood'
+  | 'mood_candidate'
   | 'mood_about_last_activity';
 
 export type LiveInputConfidence = 'high' | 'medium' | 'low';
@@ -78,3 +78,7 @@ export interface LiveInputClassification {
   moodNote?: string;
   evidence?: LiveEvidence[];
 }
+
+/** Final ordinary record destinations, after resolving the same-day parent. */
+export type RecordInputKind = Exclude<InternalLiveInputKind, 'mood_candidate'>;
+export type RecordInputClassification = Omit<LiveInputClassification, 'internalKind'> & { internalKind: RecordInputKind };

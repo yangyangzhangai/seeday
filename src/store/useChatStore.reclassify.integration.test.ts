@@ -124,7 +124,7 @@ describe('useChatStore integration: reclassify and mood stability flow', () => {
       activity_type: 'mood',
       duration: null,
       is_active: false,
-      detached: true,
+      detached: false,
     }));
     expect(updateSpy).toHaveBeenNthCalledWith(2, expect.objectContaining({
       is_mood: false,
@@ -237,7 +237,7 @@ describe('useChatStore integration: reclassify and mood stability flow', () => {
     expect(ordered[1]).toBe('event-1');
   });
 
-  it('assigns auto mood when detaching mood description into a mood card', async () => {
+  it('converts an attached mood directly to an activity and removes its note', async () => {
     const base = 1_700_000_000_000;
     resetChatStore([
       {
@@ -268,10 +268,11 @@ describe('useChatStore integration: reclassify and mood stability flow', () => {
       },
     ]);
 
-    useChatStore.getState().detachMoodFromEvent('event-1', 'mood-1');
+    await useChatStore.getState().convertMoodToEvent('mood-1');
 
     const messages = useChatStore.getState().messages;
-    expect(messages.find((message) => message.id === 'mood-1')?.detached).toBe(true);
+    expect(messages.find((message) => message.id === 'mood-1')?.isMood).toBe(false);
+    expect(messages.find((message) => message.id === 'event-1')?.moodDescriptions).toEqual([]);
     expect(useMoodStore.getState().activityMood['mood-1']).toBeDefined();
   });
 

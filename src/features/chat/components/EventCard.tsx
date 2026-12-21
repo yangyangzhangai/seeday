@@ -7,6 +7,7 @@ import { getMoodI18nKey } from '../../../lib/moodOptions';
 import { formatDuration } from '../../../lib/time';
 import { cn } from '../../../lib/utils';
 import { playSound } from '../../../services/sound/soundService';
+import { AttachedMoodNotes } from './AttachedMoodNotes';
 import { ImageUploader, type ImageUploaderHandle } from './ImageUploader';
 import {
   getAvailableEventCardImageSlots,
@@ -49,8 +50,7 @@ export const EventCard: React.FC<EventCardProps> = ({
   const customMoodLabel   = useMoodStore(s => s.customMoodLabel);
   const customMoodApplied = useMoodStore(s => s.customMoodApplied);
   const stardust = useStardustStore(s => s.getStardustByMessageId(message.id));
-  const stardustMemories = useStardustStore(s => s.memories);
-  const { detachMoodFromEvent, updateMessageImage, reclassifyRecentInput } = useChatStore();
+  const { updateMessageImage, reclassifyRecentInput } = useChatStore();
   const stardustEmoji = stardust?.emojiChar || message.stardustEmoji;
 
   const [cardActive, setCardActive] = useState(false);
@@ -318,41 +318,8 @@ export const EventCard: React.FC<EventCardProps> = ({
         </div>
       )}
 
-      {/* ── Mood notes (italic small) ── */}
-      {moodDescriptions.length > 0 && (
-        <div style={{ position: 'relative', zIndex: 1, marginBottom: 6 }}>
-          {moodDescriptions.map(desc => {
-            const moodStardust = stardustMemories.find(mem => mem.messageId === desc.id);
-            return (
-              <div key={desc.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <p className="app-description" style={{ color: '#64748b', margin: '0 0 3px', fontStyle: 'italic', flex: 1 }}>
-                  {desc.content}
-                </p>
-                {moodStardust?.emojiChar && onStardustSelect && (
-                  <button type="button" aria-label="stardust-emoji"
-                    style={{ flexShrink: 0, fontSize: 14, lineHeight: 1, background: 'none', border: 'none', cursor: 'pointer' }}
-                    onClick={e => {
-                      e.stopPropagation();
-                      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                      onStardustSelect({ emojiChar: moodStardust.emojiChar, message: moodStardust.message,
-                        alienName: moodStardust.alienName || 'T.S', createdAt: moodStardust.createdAt },
-                        { x: rect.left + rect.width / 2, y: rect.top });
-                    }}>
-                    {moodStardust.emojiChar}
-                  </button>
-                )}
-                {showActionButtons && (
-                  <button onClick={e => { e.stopPropagation(); detachMoodFromEvent(message.id, desc.id); onConvertMood(desc.id); }}
-                    title={t('mood_convert_btn')}
-                    style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: '#38BDF8', padding: 2 }}>
-                    <ArrowRightLeft size={12} />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <AttachedMoodNotes notes={moodDescriptions} showActions={showActionButtons}
+        onConvert={onConvertMood} onDelete={onDelete} onStardustSelect={onStardustSelect} />
 
       {/* ── Timer row ── */}
       {(isOngoing || message.duration != null) && (

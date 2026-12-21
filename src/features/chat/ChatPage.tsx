@@ -421,7 +421,8 @@ export const ChatPage = () => {
             writeMagicPenAutoItem: async (item) => {
               if (item.kind === 'mood') {
                 const messageId = await sendMood(item.content);
-                return { messageId: messageId ?? undefined };
+                const written = useChatStore.getState().messages.find(message => message.id === messageId);
+                return { messageId: messageId ?? undefined, kind: written?.isMood ? 'mood' : 'activity' };
               }
 
               const messageId = await sendMessage(item.content);

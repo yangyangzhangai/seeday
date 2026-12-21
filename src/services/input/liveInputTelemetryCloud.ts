@@ -1,9 +1,9 @@
 // DOC-DEPS: src/api/README.md -> src/features/chat/README.md
 import { callLiveInputTelemetryIngestAPI } from '../../api/client';
-import type { LiveInputClassification } from './types';
+import type { RecordInputClassification } from './types';
 import type { LiveInputTelemetryCorrectionKind } from './liveInputTelemetryApi';
 
-export function emitLiveInputClassificationTelemetry(inputLength: number, data: LiveInputClassification) {
+export function emitLiveInputClassificationTelemetry(inputLength: number, data: RecordInputClassification) {
   void callLiveInputTelemetryIngestAPI({
     eventType: 'classification', inputLength, kind: data.kind,
     internalKind: data.internalKind, confidence: data.confidence,

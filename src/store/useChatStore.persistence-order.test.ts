@@ -42,7 +42,6 @@ describe('useChatStore persistence ordering', () => {
     useChatStore.setState({
       messages: [],
       lastActivityTime: null,
-      isMoodMode: false,
       isLoading: false,
       hasInitialized: true,
       oldestLoadedDate: null,
@@ -73,45 +72,36 @@ describe('useChatStore persistence ordering', () => {
     expect(triggerMoodDetectionMock).toHaveBeenCalledTimes(1);
   });
 
-  it('persists both the reattached mood card and its parent event', async () => {
+  it('persists both the new mood note and its parent event', async () => {
     useChatStore.setState({
       messages: [
         {
           id: 'event-1',
           content: 'Write docs',
-          timestamp: 1_700_000_000_000,
+          timestamp: Date.now() - 1000,
           type: 'text',
           mode: 'record',
           activityType: 'work',
         },
-        {
-          id: 'mood-1',
-          content: 'Relieved',
-          timestamp: 1_700_000_600_000,
-          type: 'text',
-          mode: 'record',
-          activityType: 'mood',
-          isMood: true,
-          detached: true,
-        },
       ],
     });
 
-    await useChatStore.getState().reattachMoodToEvent('mood-1');
+    const id = await useChatStore.getState().sendMood('Relieved');
+    await vi.waitFor(() => expect(persistMessageToSupabaseMock).toHaveBeenCalledTimes(2));
 
     expect(persistMessageToSupabaseMock).toHaveBeenCalledTimes(2);
     const persistedIds = persistMessageToSupabaseMock.mock.calls.map(([message]) => message.id).sort();
-    expect(persistedIds).toEqual(['event-1', 'mood-1']);
+    expect(persistedIds).toEqual(['event-1', id].sort());
   });
 
-  it('persists detached=true for first standalone mood card', async () => {
+  it('persists a first mood-only input as an activity', async () => {
     await useChatStore.getState().sendMood('有点累');
 
     expect(persistMessageToSupabaseMock).toHaveBeenCalledTimes(1);
     const [persistedMessage, userId, isMood] = persistMessageToSupabaseMock.mock.calls[0];
-    expect(persistedMessage.isMood).toBe(true);
-    expect(persistedMessage.detached).toBe(true);
+    expect(persistedMessage.isMood).toBeFalsy();
+    expect(persistedMessage.detached).toBeFalsy();
     expect(userId).toBe('user-1');
-    expect(isMood).toBe(true);
+    expect(isMood).toBeFalsy();
   });
 });

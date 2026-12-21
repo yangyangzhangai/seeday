@@ -147,7 +147,7 @@ function classifyLatinInput(content: string, context: LiveInputContext): LiveInp
   if (!normalized.isMeaningful) {
     return {
       kind: 'mood',
-      internalKind: 'standalone_mood',
+      internalKind: 'mood_candidate',
       confidence: 'low',
       scores: baseScores,
       reasons: ['empty_or_punct_only_default_to_mood'],
@@ -166,7 +166,7 @@ function classifyLatinInput(content: string, context: LiveInputContext): LiveInp
     const scores = buildScoresFromEvidence(evidence);
     return {
       kind: 'mood',
-      internalKind: 'standalone_mood',
+      internalKind: 'mood_candidate',
       confidence: 'high',
       scores,
       reasons: buildReasonsFromEvidence(evidence),
@@ -181,7 +181,7 @@ function classifyLatinInput(content: string, context: LiveInputContext): LiveInp
     const scores = buildScoresFromEvidence(evidence);
     return {
       kind: 'mood',
-      internalKind: 'standalone_mood',
+      internalKind: 'mood_candidate',
       confidence: 'high',
       scores,
       reasons: buildReasonsFromEvidence(evidence),
@@ -331,7 +331,7 @@ export function classifyLiveInput(content: string, context: LiveInputContext): L
   if (!normalized.isMeaningful) {
     return {
       kind: 'mood',
-      internalKind: 'standalone_mood',
+      internalKind: 'mood_candidate',
       confidence: 'low',
       scores: baseScores,
       reasons: ['empty_or_punct_only_default_to_mood'],
@@ -351,7 +351,7 @@ export function classifyLiveInput(content: string, context: LiveInputContext): L
         : undefined;
     return {
       kind: 'mood',
-      internalKind: 'standalone_mood',
+      internalKind: 'mood_candidate',
       confidence: 'high',
       scores,
       reasons: buildReasonsFromEvidence(evidence),
@@ -370,7 +370,7 @@ export function classifyLiveInput(content: string, context: LiveInputContext): L
         : undefined;
     return {
       kind: 'mood',
-      internalKind: 'standalone_mood',
+      internalKind: 'mood_candidate',
       confidence: 'high',
       scores,
       reasons: buildReasonsFromEvidence(evidence),
@@ -385,7 +385,7 @@ export function classifyLiveInput(content: string, context: LiveInputContext): L
     const scores = buildScoresFromEvidence(evidence);
     return {
       kind: 'mood',
-      internalKind: 'standalone_mood',
+      internalKind: 'mood_candidate',
       confidence: 'high',
       scores,
       reasons: buildReasonsFromEvidence(evidence),

@@ -1,9 +1,10 @@
+import { normalizeAttachedMoodTimeline } from '../lib/attachedMoodTimeline';
 import { captureStorageGuard, readActiveStorageScope } from './storageScope';
 import { supabase } from '../api/supabase';
 import { getSupabaseSession } from '../lib/supabase-utils';
 import { autoDetectMood } from '../lib/mood';
 import { classifyRecordActivityType } from '../lib/activityType';
-import type { Message, MoodDescription } from './useChatStore.types';
+import type { Message } from './useChatStore.types';
 import { useMoodStore } from './useMoodStore';
 import { useAnnotationStore } from './useAnnotationStore';
 import { useTodoStore } from './useTodoStore';
@@ -55,10 +56,7 @@ export interface ChatTimelineActions {
   deleteActivity: (id: string) => Promise<void>;
   updateMessageDuration: (content: string, timestamp: number, duration: number) => Promise<void>;
   updateMessageImage: (id: string, slot: 'imageUrl' | 'imageUrl2', url: string | null) => Promise<void>;
-  detachMoodFromEvent: (eventId: string, moodMsgId: string) => void;
-  reattachMoodToEvent: (moodMsgId: string) => Promise<void>;
   convertMoodToEvent: (moodMsgId: string) => Promise<void>;
-  detachMoodMessage: (moodId: string) => Promise<void>;
 }
 
 export class OngoingActivityOverlapError extends Error {
@@ -91,79 +89,29 @@ function assertNoOngoingActivityOverlap(
   }
 }
 
+function removeTimelineMessage(messages: Message[], id: string): Message[] {
+  return messages.filter(message => message.id !== id).map(message => {
+    if (!message.moodDescriptions?.some(note => note.id === id)) return message;
+    return { ...message, moodDescriptions: message.moodDescriptions.filter(note => note.id !== id) };
+  });
+}
+
 export function createChatTimelineActions(
   set: Setter,
   get: Getter,
 ): ChatTimelineActions {
-  const detachMoodFromEvent = (eventId: string, moodMsgId: string) => {
-    const moodMessage = get().messages.find(m => m.id === moodMsgId);
-    set(state => ({
-      messages: state.messages.map(m => {
-        if (m.id === eventId) {
-          return {
-            ...m,
-            moodDescriptions: (m.moodDescriptions || []).filter(d => d.id !== moodMsgId),
-          };
-        }
-        if (m.id === moodMsgId) return { ...m, detached: true };
-        return m;
-      }),
-    }));
-
-    if (!moodMessage) return;
-    const moodStore = useMoodStore.getState();
-    const hasManualMood = moodStore.activityMoodMeta[moodMsgId]?.source === 'manual';
-    const hasManualCustomLabel = moodStore.customMoodApplied[moodMsgId] === true;
-    if (!hasManualMood && !hasManualCustomLabel && !moodStore.getMood(moodMsgId)) {
-      moodStore.setMood(moodMsgId, autoDetectMood(moodMessage.content, 0, resolveLangForText(moodMessage.content)), 'auto');
-    }
-  };
-
-  const reattachMoodToEvent = async (moodMsgId: string) => {
-    const stillCurrent = captureStorageGuard();
-    const { messages } = get();
-    const moodMsg = messages.find(m => m.id === moodMsgId && m.isMood);
-    if (!moodMsg) return;
-    const latestEvent = [...messages]
-      .filter(m => !m.isMood && m.mode === 'record')
-      .sort((a, b) => b.timestamp - a.timestamp)[0];
-    if (!latestEvent) return;
-    const newDesc: MoodDescription = {
-      id: moodMsg.id, content: moodMsg.content, timestamp: moodMsg.timestamp,
-    };
-    set(state => ({
-      messages: state.messages.map(m => {
-        if (m.id === latestEvent.id) {
-          return { ...m, moodDescriptions: [...(m.moodDescriptions || []), newDesc] };
-        }
-        if (m.id === moodMsgId) return { ...m, detached: false };
-        return m;
-      }),
-    }));
-
-    const session = await getSupabaseSession();
-    if (!stillCurrent(session?.user.id)) return;
-    if (!session) return;
-
-    const updatedMessages = get().messages;
-    const idsToPersist = new Set<string>([moodMsgId, latestEvent.id]);
-    for (const id of idsToPersist) {
-      if (!stillCurrent()) return;
-      const message = updatedMessages.find((candidate) => candidate.id === id);
-      if (!message) continue;
-      await persistMessageToSupabase(message, session.user.id);
-    }
-  };
-
   const convertMoodToEvent = async (moodMsgId: string) => {
     const stillCurrent = captureStorageGuard();
-    const currentMessages = get().messages;
-    const moodTarget = currentMessages.find(
-      m => m.id === moodMsgId && m.mode === 'record' && m.type === 'text' && m.isMood,
-    );
-    if (!moodTarget) {
-      return;
-    }
+    const currentMessages = [...get().messages];
+    const existing = currentMessages.find(message => message.id === moodMsgId);
+    const parent = currentMessages.find(message => message.moodDescriptions?.some(note => note.id === moodMsgId));
+    const embedded = parent?.moodDescriptions?.find(note => note.id === moodMsgId);
+    if (existing && !existing.isMood) return;
+    const moodTarget: Message | undefined = existing ?? (embedded && {
+      ...embedded, mode: 'record', type: 'text', isMood: true, activityType: 'mood', detached: false,
+    });
+    if (!moodTarget) return;
+    if (!existing) currentMessages.push(moodTarget);
 
     const latestRecordMessage = [...currentMessages]
       .filter(m => m.mode === 'record' && m.type === 'text')
@@ -171,15 +119,13 @@ export function createChatTimelineActions(
     const isLatestRecordMessage = latestRecordMessage?.id === moodMsgId;
     const isMoodOnToday = getLocalDateString(new Date(moodTarget.timestamp)) === getLocalDateString(new Date());
     const shouldStartAsActiveEvent = isLatestRecordMessage && isMoodOnToday;
-    const now = Date.now();
     const prevActive = shouldStartAsActiveEvent
       ? (currentMessages.find(m => m.isActive && !m.isMood) ?? null)
       : null;
 
-    set(state => ({
-      messages: state.messages.map(m => {
+    const updatedMessages = normalizeAttachedMoodTimeline(currentMessages.map(m => {
         if (shouldStartAsActiveEvent && m.isActive && !m.isMood) {
-          return { ...m, isActive: false, duration: Math.max(0, Math.round((now - m.timestamp) / 60000)) };
+          return { ...m, isActive: false, duration: Math.max(0, Math.round((moodTarget.timestamp - m.timestamp) / 60000)) };
         }
         if (m.id === moodMsgId) {
           return {
@@ -192,14 +138,24 @@ export function createChatTimelineActions(
           };
         }
         return m;
-      }),
+      }));
+    const changed = updatedMessages.filter(message => {
+      const original = currentMessages.find(item => item.id === message.id);
+      return message.id === moodMsgId || message.id === prevActive?.id
+        || JSON.stringify(message.moodDescriptions) !== JSON.stringify(original?.moodDescriptions);
+    });
+    const date = getLocalDateString(new Date(moodTarget.timestamp));
+    set(state => ({
+      messages: updatedMessages,
+      dateCache: pruneDateCache({ ...state.dateCache, [date]: projectMessagesForDate(updatedMessages, date) }),
     }));
+    if (parent) useMoodStore.getState().clearAutoMoodAttachmentsByMessage(parent.id, moodMsgId);
 
     if (prevActive) {
       const moodStore = useMoodStore.getState();
       const isCustomApplied = moodStore.customMoodApplied[prevActive.id];
       if (!isCustomApplied) {
-        const duration = Math.max(0, Math.round((now - prevActive.timestamp) / 60000));
+        const duration = Math.max(0, Math.round((moodTarget.timestamp - prevActive.timestamp) / 60000));
         moodStore.setMood(prevActive.id, autoDetectMood(prevActive.content, duration, resolveLangForText(prevActive.content)), 'auto');
       }
     }
@@ -216,15 +172,16 @@ export function createChatTimelineActions(
 
     const session = await getSupabaseSession();
     if (!stillCurrent(session?.user.id)) return;
-    if (session) {
-      const updated = get().messages;
-      const idsToPersist = new Set<string>([moodMsgId]);
-      if (prevActive) idsToPersist.add(prevActive.id);
-      for (const id of idsToPersist) {
-        if (!stillCurrent()) return;
-        const message = updated.find(m => m.id === id);
-        if (!message) continue;
+    for (const message of changed) {
+      if (!stillCurrent()) return;
+      try {
+        if (!session) throw new Error('Offline');
         await persistMessageToSupabase(message, session.user.id);
+      } catch {
+        if (stillCurrent()) {
+          useOutboxStore.getState().enqueue({ kind: 'chat.upsert', payload: { message } });
+          set(state => applyChatMessageSyncState(state as never, message.id, 'pending'));
+        }
       }
     }
   };
@@ -347,17 +304,18 @@ export function createChatTimelineActions(
 
   const deleteActivity = async (id: string) => {
     const stillCurrent = captureStorageGuard();
+    const before = get().messages;
     const reward = useTodoStore.getState().consumeBottleStarRewardByMessage(id);
     if (reward) {
       useGrowthStore.getState().decrementBottleStars(reward.bottleId, reward.stars);
     }
     set(state => ({
-      messages: state.messages.filter(m => m.id !== id),
+      messages: normalizeAttachedMoodTimeline(removeTimelineMessage(state.messages, id)),
       dateCache: pruneDateCache(
         Object.fromEntries(
           Object.entries(state.dateCache).map(([dateStr, messages]) => [
             dateStr,
-            messages.filter(message => message.id !== id),
+            normalizeAttachedMoodTimeline(removeTimelineMessage(messages, id)),
           ]),
         ),
       ),
@@ -375,6 +333,12 @@ export function createChatTimelineActions(
     const userId = owner ?? session?.user.id;
     if (!userId) return;
     outbox.enqueue({ kind: 'chat.delete', payload: { messageId: id } });
+    for (const message of get().messages) {
+      const previous = before.find(item => item.id === message.id);
+      if (previous && (previous.isMood !== message.isMood || JSON.stringify(previous.moodDescriptions) !== JSON.stringify(message.moodDescriptions))) {
+        outbox.enqueue({ kind: 'chat.upsert', payload: { message } });
+      }
+    }
     await outbox.flush(userId);
   };
 
@@ -467,31 +431,12 @@ export function createChatTimelineActions(
     }
   };
 
-  const detachMoodMessage = async (moodId: string) => {
-    const stillCurrent = captureStorageGuard();
-    const parentId = get().messages.find(m => m.moodDescriptions?.some(d => d.id === moodId))?.id;
-    detachMoodFromEvent(parentId ?? '', moodId);
-    const session = await getSupabaseSession();
-    if (!stillCurrent(session?.user.id)) return;
-    if (!session) return;
-    const mood = get().messages.find(m => m.id === moodId);
-    if (mood) await persistMessageToSupabase(mood, session.user.id, true);
-    if (!stillCurrent()) return;
-    if (parentId) {
-      const parent = get().messages.find(m => m.id === parentId);
-      if (parent) await persistMessageToSupabase(parent, session.user.id);
-    }
-  };
-
   return {
     insertActivity,
     updateActivity,
     deleteActivity,
     updateMessageDuration,
     updateMessageImage,
-    detachMoodFromEvent,
-    reattachMoodToEvent,
     convertMoodToEvent,
-    detachMoodMessage,
   };
 }

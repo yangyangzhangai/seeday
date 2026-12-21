@@ -1,4 +1,4 @@
-import type { InternalLiveInputKind, LiveInputConfidence, LiveInputKind } from './types.js';
+import type { RecordInputKind, LiveInputConfidence, LiveInputKind } from './types.js';
 
 export type LiveInputTelemetryEventType =
   | 'classification'
@@ -14,7 +14,7 @@ export interface LiveInputClassificationIngestRequest {
   eventType: 'classification';
   inputLength: number;
   kind: LiveInputKind;
-  internalKind: InternalLiveInputKind;
+  internalKind: RecordInputKind | 'standalone_mood';
   confidence: LiveInputConfidence;
   reasons?: string[];
 }
@@ -82,7 +82,7 @@ export interface LiveInputTelemetryRecentEvent {
   userId: string;
   eventType: LiveInputTelemetryEventType;
   kind?: LiveInputKind | null;
-  internalKind?: InternalLiveInputKind | null;
+  internalKind?: RecordInputKind | 'standalone_mood' | null;
   confidence?: LiveInputConfidence | null;
   reasons?: string[];
   fromKind?: LiveInputTelemetryCorrectionKind | null;

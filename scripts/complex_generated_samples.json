@@ -148,7 +148,7 @@
     "input": "明天要早起考试，今晚还得开会准备材料，我现在就开始紧张了。",
     "last_activity_context": null,
     "expected_kind": "mood",
-    "expected_internal_kind": "standalone_mood",
+    "expected_internal_kind": "mood_candidate",
     "difficulty": "complex_generated"
   },
   {
@@ -156,7 +156,7 @@
     "input": "等会要去开组会，之后还要改 PPT，想到就累。",
     "last_activity_context": null,
     "expected_kind": "mood",
-    "expected_internal_kind": "standalone_mood",
+    "expected_internal_kind": "mood_candidate",
     "difficulty": "complex_generated"
   },
   {
@@ -164,7 +164,7 @@
     "input": "下周要答辩，这几天每天都得熬夜练讲稿，压力爆炸。",
     "last_activity_context": null,
     "expected_kind": "mood",
-    "expected_internal_kind": "standalone_mood",
+    "expected_internal_kind": "mood_candidate",
     "difficulty": "complex_generated"
   },
   {
@@ -172,7 +172,7 @@
     "input": "待会儿要给爸妈打电话解释成绩，我现在慌得不行。",
     "last_activity_context": null,
     "expected_kind": "mood",
-    "expected_internal_kind": "standalone_mood",
+    "expected_internal_kind": "mood_candidate",
     "difficulty": "complex_generated"
   },
   {
@@ -180,7 +180,7 @@
     "input": "明天一早要赶高铁，行李还没收，我有点想逃避。",
     "last_activity_context": null,
     "expected_kind": "mood",
-    "expected_internal_kind": "standalone_mood",
+    "expected_internal_kind": "mood_candidate",
     "difficulty": "complex_generated"
   },
   {
@@ -188,7 +188,7 @@
     "input": "later I have to present to the team and I already feel anxious",
     "last_activity_context": null,
     "expected_kind": "mood",
-    "expected_internal_kind": "standalone_mood",
+    "expected_internal_kind": "mood_candidate",
     "difficulty": "complex_generated"
   },
   {
@@ -196,7 +196,7 @@
     "input": "domani devo sostenere l'esame e stasera ho ancora una riunione, mi sento male",
     "last_activity_context": null,
     "expected_kind": "mood",
-    "expected_internal_kind": "standalone_mood",
+    "expected_internal_kind": "mood_candidate",
     "difficulty": "complex_generated"
   },
   {
@@ -204,7 +204,7 @@
     "input": "这两天安排太满了，虽然还没开始做，但我已经很疲惫。",
     "last_activity_context": null,
     "expected_kind": "mood",
-    "expected_internal_kind": "standalone_mood",
+    "expected_internal_kind": "mood_candidate",
     "difficulty": "complex_generated"
   },
   {
@@ -276,7 +276,7 @@
     "input": "明早要交报告，今晚还得补数据，我感觉胸口发紧。",
     "last_activity_context": null,
     "expected_kind": "mood",
-    "expected_internal_kind": "standalone_mood",
+    "expected_internal_kind": "mood_candidate",
     "difficulty": "complex_generated"
   },
   {
@@ -284,7 +284,7 @@
     "input": "这个周末要准备三门考试，我一想到安排就心慌。",
     "last_activity_context": null,
     "expected_kind": "mood",
-    "expected_internal_kind": "standalone_mood",
+    "expected_internal_kind": "mood_candidate",
     "difficulty": "complex_generated"
   }
 ]

@@ -20,7 +20,7 @@ interface AutoWriteExecutionResult {
 }
 
 type SendAutoRecognizedInputFn = (content: string) => Promise<AutoWriteExecutionResult>;
-type WriteMagicPenAutoItemFn = (item: MagicPenAutoWriteItem) => Promise<{ messageId?: string }>;
+type WriteMagicPenAutoItemFn = (item: MagicPenAutoWriteItem) => Promise<{ messageId?: string; kind?: 'activity' | 'mood' }>;
 type CompleteActiveTodoFn = () => Promise<void>;
 type UpdateMessageDurationFn = (content: string, timestamp: number, durationMinutes: number) => Promise<void>;
 type ParseMagicPenFn = (rawText: string, options: { lang: 'zh' | 'en' | 'it' }) => Promise<{
@@ -161,7 +161,7 @@ function shouldUseLocalFastPath(input: string, classification: LiveInputClassifi
   }
 
   return classification.internalKind === 'new_activity'
-    || classification.internalKind === 'standalone_mood'
+    || classification.internalKind === 'mood_candidate'
     || classification.internalKind === 'mood_about_last_activity';
 }
 
@@ -208,10 +208,11 @@ export async function handleMagicPenModeSend(params: HandleMagicPenModeSendParam
         continue;
       }
       const writeResult = await params.writeMagicPenAutoItem(autoWriteItem);
-      autoWriteKinds.push(autoWriteItem.kind);
+      const writtenKind = writeResult.kind ?? autoWriteItem.kind;
+      autoWriteKinds.push(writtenKind);
       autoWrittenItems.push({
         id: autoWriteItem.id,
-        kind: autoWriteItem.kind,
+        kind: writtenKind,
         content: autoWriteItem.content,
         sourceText: autoWriteItem.sourceText,
         messageId: writeResult.messageId,

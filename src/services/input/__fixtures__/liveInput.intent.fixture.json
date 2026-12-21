@@ -4,7 +4,7 @@
     "lang": "zh",
     "input": "好累",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "core"
   },
   {
@@ -28,7 +28,7 @@
     "lang": "zh",
     "input": "明天要开会",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "future_plan"
   },
   {
@@ -36,7 +36,7 @@
     "lang": "zh",
     "input": "不想开会",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "negation"
   },
   {
@@ -53,7 +53,7 @@
     "lang": "en",
     "input": "I feel tired",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "core"
   },
   {
@@ -77,7 +77,7 @@
     "lang": "en",
     "input": "Later I will go to the gym",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "future_plan"
   },
   {
@@ -85,7 +85,7 @@
     "lang": "en",
     "input": "I am not working now",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "negation"
   },
   {
@@ -102,7 +102,7 @@
     "lang": "it",
     "input": "sono stanco",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "core"
   },
   {
@@ -126,7 +126,7 @@
     "lang": "it",
     "input": "Stasera ho intenzione di andare in palestra",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "future_plan"
   },
   {
@@ -134,7 +134,7 @@
     "lang": "it",
     "input": "non voglio correre adesso",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "negation"
   },
   {
@@ -191,7 +191,7 @@
     "lang": "en",
     "input": "thinking about Disneyland",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "mental_state"
   },
   {
@@ -199,7 +199,7 @@
     "lang": "en",
     "input": "I'll go to school",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "future_plan"
   },
   {
@@ -207,7 +207,7 @@
     "lang": "en",
     "input": "I didn't visit Disneyland",
     "expectedKind": "mood",
-    "expectedInternalKind": "standalone_mood",
+    "expectedInternalKind": "mood_candidate",
     "subset": "negation"
   }
 ]

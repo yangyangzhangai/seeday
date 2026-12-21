@@ -123,7 +123,7 @@ def generate_samples():
         "hit the gym, feeling strong",
     ]
 
-    standalone_mood = [
+    mood_candidate = [
         "feeling very tired",
         "so stressed out right now",
         "I'm incredibly happy",
@@ -243,16 +243,16 @@ def generate_samples():
             }
         )
 
-    # Generate 60 standalone_mood
+    # Generate 60 mood_candidate
     for i in range(60):
         samples.append(
             {
                 "id": i + 211,
-                "input": random.choice(standalone_mood),
+                "input": random.choice(mood_candidate),
                 "lang": "en",
                 "last_activity_context": None,
                 "expected_kind": "mood",
-                "expected_internal_kind": "standalone_mood",
+                "expected_internal_kind": "mood_candidate",
                 "difficulty": "easy",
             }
         )

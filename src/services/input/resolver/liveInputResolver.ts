@@ -102,7 +102,7 @@ export function resolveFinalClassification(params: {
 
   return {
     kind: 'mood',
-    internalKind: 'standalone_mood',
+    internalKind: 'mood_candidate',
     confidence: getConfidence(scores.mood - scores.activity),
     scores,
     reasons: reasons.length > 0 ? reasons : ['ambiguous_default_to_mood'],

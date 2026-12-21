@@ -1,7 +1,7 @@
-// DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/features/chat/components/EventCard.tsx -> src/features/chat/components/MoodCard.tsx
-import React, { useEffect, useRef, useState } from 'react';
+// DOC-DEPS: LLM.md -> docs/CURRENT_TASK.md -> src/features/chat/components/EventCard.tsx
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Camera, ArrowLeft, ArrowRightLeft, ChevronRight, StopCircle, Timer, Zap } from 'lucide-react';
+import { Camera, ArrowRightLeft, ChevronRight, StopCircle, Timer } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useChatStore } from '../../../store/useChatStore';
 import { useMoodStore, type MoodOption } from '../../../store/useMoodStore';
@@ -9,7 +9,6 @@ import { autoDetectMood } from '../../../lib/mood';
 import { getMoodColor } from '../../../lib/moodColor';
 import { getMoodDisplayLabel } from '../../../lib/moodOptions';
 import { EventCard } from '../../chat/components/EventCard';
-import { MoodCard } from '../../chat/components/MoodCard';
 import { MoodPickerModal } from '../../chat/MoodPickerModal';
 
 type Phase = 'activity' | 'activity_shown' | 'mood' | 'complete';
@@ -129,7 +128,6 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
   const sendMessage = useChatStore(s => s.sendMessage);
   const sendMood    = useChatStore(s => s.sendMood);
   const endActivity = useChatStore(s => s.endActivity);
-  const reattachMoodToEvent = useChatStore(s => s.reattachMoodToEvent);
   const convertMoodToEvent = useChatStore(s => s.convertMoodToEvent);
   const messages = useChatStore(s => s.messages);
   const setMood = useMoodStore(s => s.setMood);
@@ -143,14 +141,12 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
   const [activityText, setActivityText] = useState('');
   const [activityMessageId, setActivityMessageId] = useState<string | null>(null);
   const [moodMessageId, setMoodMessageId] = useState<string | null>(null);
-  const [moodText, setMoodText]         = useState('');
   const [input, setInput]               = useState('');
   const [isSending, setIsSending]       = useState(false);
   const [moodPickerFor, setMoodPickerFor] = useState<string | null>(null);
   const [selectedMoodOpt, setSelectedMoodOpt] = useState<string | null>(null);
   const [customLabelInput, setCustomLabelInput] = useState('');
   const [showCustomLabelInput, setShowCustomLabelInput] = useState(false);
-  const prevActivityWasMoodRef = useRef(false);
 
   const activityMessage = activityMessageId
     ? messages.find((msg) => msg.id === activityMessageId)
@@ -162,11 +158,8 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
   const previewMoodMessage = previewMoodId
     ? messages.find((msg) => msg.id === previewMoodId)
     : undefined;
-  const convertedToMoodCard = !!activityMessage?.isMood;
-  const detachedMoodInPreview = !!previewMoodMessage?.detached;
   const previewMoodConvertedToEvent = !!previewMoodMessage && !previewMoodMessage.isMood;
-  const linkedMoodInPreview = !!linkedMoodDescription && !detachedMoodInPreview;
-  const mustRestoreBeforeNext = convertedToMoodCard || previewMoodConvertedToEvent;
+  const linkedMoodInPreview = !!linkedMoodDescription;
   const customLabelDefault = t('chat_custom_label_default');
   const legacyCustomLabels = ['自定义', 'Custom', 'Personalizzato'];
   const moodPickerReadonly = false;
@@ -192,36 +185,15 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
       setActivityMessageId(null);
       setMoodMessageId(null);
       setActivityText('');
-      setMoodText('');
       setInput('');
       setPhase('activity');
-      prevActivityWasMoodRef.current = false;
       return;
     }
-    const wasMood = prevActivityWasMoodRef.current;
-    if (activityMessage.isMood && phase !== 'complete') {
-      setMoodText((prev) => prev || activityMessage.content);
-      setPhase('complete');
-      prevActivityWasMoodRef.current = true;
-      return;
-    }
-
-    if (wasMood && !activityMessage.isMood) {
-      setMoodText('');
-      setInput('');
-      if (!linkedMoodDescription?.id) {
-        setMoodMessageId(null);
-        setPhase('mood');
-      }
-    }
-
-    prevActivityWasMoodRef.current = activityMessage.isMood;
   }, [activityMessageId, activityMessage, phase, linkedMoodDescription]);
 
   useEffect(() => {
     if (moodMessageId && !previewMoodMessage) {
       setMoodMessageId(linkedMoodDescription?.id || null);
-      setMoodText('');
       return;
     }
 
@@ -240,7 +212,6 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
       setActivityText(text);
       setActivityMessageId(messageId);
       setMoodMessageId(null);
-      setMoodText('');
       setInput('');
       setPhase('activity_shown');
     } finally {
@@ -255,7 +226,6 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
     try {
       const createdMoodId = await sendMood(text, activityMessageId ? { relatedActivityId: activityMessageId } : undefined);
       if (!createdMoodId) return;
-      setMoodText(text);
       setMoodMessageId(createdMoodId);
       setInput('');
       setPhase('complete');
@@ -312,9 +282,7 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
     mood:           { title: t('onboarding_j3_mood_title'), desc: t('onboarding_j3_mood_hint') },
     complete:       {
       title: t('onboarding_j3_complete_title'),
-      desc: convertedToMoodCard
-        ? `${t('event_to_mood')} · ${t('mood_to_event')}`
-        : t('onboarding_j3_complete_desc'),
+      desc: t('onboarding_j3_complete_desc'),
     },
   };
 
@@ -346,25 +314,15 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
               initial={{ opacity: 0, scale: 0.95, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={{ type: 'spring', stiffness: 280, damping: 28 }}>
-              {activityMessage?.isMood ? (
-                <MoodCard
-                  message={activityMessage}
-                  onReturnToEvent={() => {}}
-                  allowReturnToEvent={false}
-                  onConvertToEvent={id => void convertMoodToEvent(id)}
-                  alwaysShowActions
-                  onDelete={() => handleBlockedDelete()}
-                  onMoodClick={handleMoodClick}
-                />
-              ) : activityMessage ? (
+              {activityMessage ? (
                 <EventCard
                   message={activityMessage}
                   moodDescriptions={activityMessage.moodDescriptions || []}
                   onEndActivity={id => void endActivity(id)}
-                  onConvertMood={(id) => setMoodMessageId(id)}
+                  onConvertMood={(id) => { setMoodMessageId(id); void convertMoodToEvent(id); }}
                   onMoodClick={handleMoodClick}
                   onDelete={() => handleBlockedDelete()}
-                  allowConvertToMood
+                  allowConvertToMood={false}
                   alwaysShowActions
                 />
               ) : (
@@ -379,33 +337,22 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
         </AnimatePresence>
 
         <AnimatePresence>
-          {phase === 'complete' && previewMoodMessage && (previewMoodMessage.detached || previewMoodConvertedToEvent) && (
-            <motion.div key="detached-mood-card"
+          {phase === 'complete' && previewMoodMessage && previewMoodConvertedToEvent && (
+            <motion.div key="converted-activity-card"
               initial={{ opacity: 0, scale: 0.95, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={{ type: 'spring', stiffness: 280, damping: 28, delay: 0.06 }}>
-              {previewMoodConvertedToEvent ? (
                 <EventCard
                   message={previewMoodMessage}
                   moodDescriptions={previewMoodMessage.moodDescriptions || []}
                   onEndActivity={id => void endActivity(id)}
-                  onConvertMood={(id) => setMoodMessageId(id)}
+                  onConvertMood={(id) => { setMoodMessageId(id); void convertMoodToEvent(id); }}
                   onMoodClick={handleMoodClick}
                   onDelete={() => handleBlockedDelete()}
                   allowConvertToMood
                   alwaysShowActions
                 />
-              ) : (
-                <MoodCard
-                  message={previewMoodMessage}
-                  onReturnToEvent={id => void reattachMoodToEvent(id)}
-                  allowReturnToEvent
-                  onConvertToEvent={id => void convertMoodToEvent(id)}
-                  alwaysShowActions
-                  onDelete={() => handleBlockedDelete()}
-                  onMoodClick={handleMoodClick}
-                />
-              )}
+
             </motion.div>
           )}
         </AnimatePresence>
@@ -437,13 +384,7 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
                 </div>
                 <span className="app-body font-medium text-[#4a5d4c]/70">{t('onboarding_j3_tip_camera_story')}</span>
               </div>
-              <div className="flex items-center gap-3">
-                <div style={{ width: 28, height: 28, background: '#8B5CF6', borderRadius: '50%',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <ArrowRightLeft size={12} color="#fff" />
-                </div>
-                <span className="app-body font-medium text-[#4a5d4c]/70">{t('onboarding_j3_tip_convert_intent')}</span>
-              </div>
+
               <div className="app-body flex items-center gap-2 font-medium text-[#4a5d4c]/70">
                 <span
                   className="app-description inline-flex items-center justify-center rounded-full border px-3 py-1.5 transition-colors"
@@ -475,17 +416,7 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
               initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }} transition={{ delay: 0.1 }}
               className="flex flex-col gap-2 px-1 py-1">
-              {convertedToMoodCard ? (
-                <>
-                  <div className="app-body flex items-center gap-3 font-medium text-[#4a5d4c]/70">
-                    <div style={{ width: 24, height: 24, borderRadius: '50%', border: '1px solid rgba(52,211,153,0.4)',
-                      color: '#34D399', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <Zap size={12} />
-                    </div>
-                    <span>{t('onboarding_j3_tip_mood_to_event')}</span>
-                  </div>
-                </>
-              ) : previewMoodConvertedToEvent ? (
+              {previewMoodConvertedToEvent ? (
                 <>
                   <div className="app-body flex items-center gap-3 font-medium text-[#4a5d4c]/70">
                     <div style={{ width: 24, height: 24, borderRadius: '50%', border: '1px solid rgba(139,92,246,0.4)',
@@ -493,23 +424,6 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
                       <ArrowRightLeft size={12} />
                     </div>
                     <span>{t('onboarding_j3_tip_convert')}</span>
-                  </div>
-                </>
-              ) : detachedMoodInPreview ? (
-                <>
-                  <div className="app-body flex items-center gap-3 font-medium text-[#4a5d4c]/70">
-                    <div style={{ width: 24, height: 24, borderRadius: '50%', border: '1px solid rgba(56,189,248,0.4)',
-                      color: '#38BDF8', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <ArrowLeft size={12} />
-                    </div>
-                    <span>{t('onboarding_j3_tip_mood_return')}</span>
-                  </div>
-                  <div className="app-body flex items-center gap-3 font-medium text-[#4a5d4c]/70">
-                    <div style={{ width: 24, height: 24, borderRadius: '50%', border: '1px solid rgba(52,211,153,0.4)',
-                      color: '#34D399', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <Zap size={12} />
-                    </div>
-                    <span>{t('onboarding_j3_tip_mood_to_event')}</span>
                   </div>
                 </>
               ) : linkedMoodInPreview ? (
@@ -521,11 +435,8 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
                     <span>{t('onboarding_j3_tip_mood_linked')}</span>
                   </div>
                   <div className="app-body flex items-center gap-2 font-medium text-[#4a5d4c]/70">
-                    <span>{t('onboarding_j3_tip_mood_detach_prefix')}</span>
-                    <span className="inline-flex items-center justify-center text-[#38BDF8]" style={{ width: 16, height: 16 }}>
-                      <ArrowRightLeft size={13} />
-                    </span>
-                    <span>{t('onboarding_j3_tip_mood_detach_suffix')}</span>
+                    <ArrowRightLeft size={16} className="text-[#38BDF8] shrink-0" />
+                    <span>{t('onboarding_j3_tip_mood_to_event')}</span>
                   </div>
                 </>
               ) : null}
@@ -577,13 +488,6 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
 
         {phase === 'complete' && (
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
-            {mustRestoreBeforeNext && (
-              <div className="app-body rounded-2xl border border-[#F4C0C2]/45 bg-[#F4C0C2]/10 px-4 py-3 font-medium text-[#4a5d4c]/75">
-                {convertedToMoodCard
-                  ? t('onboarding_j3_tip_switch_back_event_continue')
-                  : t('onboarding_j3_tip_switch_back_mood_continue')}
-              </div>
-            )}
             <div className="flex items-start gap-3 bg-[#4a5d4c]/5 rounded-[20px] px-4 py-3">
               <span className="text-lg shrink-0 mt-0.5">🪄</span>
               <div>
@@ -593,9 +497,9 @@ export const StepJournal: React.FC<StepJournalProps> = ({ onNext }) => {
             </div>
             <button
               onClick={() => void handleFinish()}
-              disabled={isSending || mustRestoreBeforeNext}
+              disabled={isSending}
               className={`app-section-title w-full py-5 rounded-[28px] font-bold flex items-center justify-center gap-2 shadow-xl transition-all ${
-                isSending || mustRestoreBeforeNext
+                isSending
                   ? 'bg-[#4a5d4c]/25 text-white/70 shadow-[#4a5d4c]/10 cursor-not-allowed'
                   : 'bg-[#4a5d4c] text-white shadow-[#4a5d4c]/20'
               }`}>

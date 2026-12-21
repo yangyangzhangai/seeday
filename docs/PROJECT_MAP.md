@@ -130,7 +130,7 @@ src/
 
 | 文档 | 状态 | 负责什么 |
 |---|---|---|
-| `docs/ACTIVITY_MOOD_AUTO_RECOGNITION.md` | 当前规范 | 普通输入三分类、证据计分、上下文、写入和 80% 验收 |
+| `docs/ACTIVITY_MOOD_AUTO_RECOGNITION.md` | 当前规范 | 普通输入的三种识别结果、同日活动匹配、活动或附属心情写入和 80% 验收 |
 | `docs/ACTIVITY_MOOD_CLASSIFICATION_CURRENT_STATE.md` | 现状审计 | 当前代码流程、英语 grammar/history 证据、剩余风险、免费可商用开源项目 |
 | `docs/ACTIVITY_LEXICON.md` | 当前规范 | 中英意活动/心情/六分类词库 SSOT，以及英语 linguistic evidence |
 | `docs/LEXICON_ARCHITECTURE.md` | 架构补充 | 词库目录和消费者关系 |

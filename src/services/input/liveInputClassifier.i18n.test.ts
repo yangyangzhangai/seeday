@@ -12,73 +12,73 @@ describe('classifyLiveInput en/it baseline regressions', () => {
   it('classifies English standalone mood: I feel tired', () => {
     const result = classify('I feel tired');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English standalone mood with added slang: I am frazzled', () => {
     const result = classify('I am frazzled');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English standalone mood with added anxious term: I feel jittery', () => {
     const result = classify('I feel jittery');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English daily down phrase: I feel sad', () => {
     const result = classify('I feel sad');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English daily positive phrase: I feel good', () => {
     const result = classify('I feel good');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English stretched intensifier phrase: sooo good', () => {
     const result = classify('sooo good');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English stretched intensifier sentence: I feel sooo good', () => {
     const result = classify('I feel sooo good');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English stretched intensifier phrase: reeeally tired', () => {
     const result = classify('reeeally tired');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English stretched mood adjective: goooood', () => {
     const result = classify('goooood');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English stretched mood sentence: I feel goooood', () => {
     const result = classify('I feel goooood');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English stretched happy adjective: happppy today', () => {
     const result = classify('happppy today');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English colloquial down phrase: I am pissed off', () => {
     const result = classify('I am pissed off');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies English activity: I am working', () => {
@@ -179,7 +179,7 @@ describe('classifyLiveInput en/it baseline regressions', () => {
   it('keeps English emo slang as mood, not short activity fallback', () => {
     const result = classify('emo');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
     expect(result.reasons).not.toContain('short_non_mood_default_to_activity_latin');
   });
 
@@ -249,25 +249,25 @@ describe('classifyLiveInput en/it baseline regressions', () => {
   it('keeps ambiguous English mood words phrase-based: I am doing okay', () => {
     const result = classify('I am doing okay');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('keeps English evaluation phrase as mood: dreading the meeting', () => {
     const result = classify('dreading the meeting');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('keeps English depleted idiom as mood: running on fumes', () => {
     const result = classify('running on fumes');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('keeps English future plan sentence out of activity: later I will go to the gym', () => {
     const result = classify('Later I will go to the gym');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('does not link to unrelated recent context by raw substring in English', () => {
@@ -317,37 +317,37 @@ describe('classifyLiveInput en/it baseline regressions', () => {
   it('classifies Italian standalone mood: sono stanco', () => {
     const result = classify('sono stanco');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies Italian standalone mood with added phrase: sono giu di morale', () => {
     const result = classify('sono giu di morale');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies Italian standalone mood with added low-energy term: mi sento svuotato', () => {
     const result = classify('mi sento svuotato');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies Italian daily down phrase: mi sento triste', () => {
     const result = classify('mi sento triste');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies Italian daily positive phrase: mi sento bene', () => {
     const result = classify('mi sento bene');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies Italian colloquial down phrase: sono scazzato', () => {
     const result = classify('sono scazzato');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies Italian activity: sto studiando', () => {
@@ -366,14 +366,14 @@ describe('classifyLiveInput en/it baseline regressions', () => {
   it('keeps Italian emo slang as mood, not short activity fallback', () => {
     const result = classify('sono emo');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
     expect(result.reasons).not.toContain('short_non_mood_default_to_activity_latin');
   });
 
   it('keeps planned Italian sentence out of activity: domani voglio correre', () => {
     const result = classify('domani voglio correre');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 
   it('classifies Italian generic study object: sto studiando finanza aziendale', () => {
@@ -445,7 +445,7 @@ describe('classifyLiveInput en/it baseline regressions', () => {
   it('keeps Italian future plan sentence out of activity: stasera ho intenzione di andare in palestra', () => {
     const result = classify('Stasera ho intenzione di andare in palestra');
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
   });
 });
 
@@ -686,7 +686,7 @@ describe('classifyLiveInput EN compromise grammar evidence', () => {
   ])('keeps a mental relationship as mood: %s', (input) => {
     const result = classify(input);
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
     expect(result.reasons).toContain('matched_english_mental_state');
   });
 
@@ -696,7 +696,7 @@ describe('classifyLiveInput EN compromise grammar evidence', () => {
   ])('keeps an English contracted future plan as mood: %s', (input) => {
     const result = classify(input);
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
     expect(result.reasons).toContain('matched_non_activity_signal');
   });
 
@@ -706,7 +706,7 @@ describe('classifyLiveInput EN compromise grammar evidence', () => {
   ])('keeps a broad English negation as mood: %s', (input) => {
     const result = classify(input);
     expect(result.kind).toBe('mood');
-    expect(result.internalKind).toBe('standalone_mood');
+    expect(result.internalKind).toBe('mood_candidate');
     expect(result.reasons).toContain('matched_negated_or_not_occurred_signal');
   });
 
@@ -715,7 +715,7 @@ describe('classifyLiveInput EN compromise grammar evidence', () => {
     (input) => {
       const result = classify(input);
       expect(result.kind).toBe('mood');
-      expect(result.internalKind).toBe('standalone_mood');
+      expect(result.internalKind).toBe('mood_candidate');
     },
   );
 });

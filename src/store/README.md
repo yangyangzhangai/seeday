@@ -64,12 +64,14 @@
 ## Annotation Store Notes
 ## Chat Input Classification
 
+2026-12-20: Historical detached moods are normalized using the same-day timeline. First orphan moods become zero-duration activities in the local view, with their original IDs and content. New conversions and writes persist the attached relation.
+
 - `src/store/chatActions.ts` is the Store owner of ordinary record-input dispatch.
-- Ordinary classification accepts exactly three internal results: `new_activity`, `standalone_mood`, and `mood_about_last_activity`.
+- Ordinary record dispatch returns exactly two results: `new_activity` and `mood_about_last_activity`. The lexical classifier still distinguishes mood evidence prior to resolving its destination.
 - `getLiveInputContext()` supplies the latest related activity and up to 50 exact normalized activity phrases; history can add activity evidence but cannot override an input that already has mood evidence.
 - English mood-pattern evidence also uses a small stretched-word whitelist (`sooo`, `reeeally`, `goooood`, etc.) before matching; this normalization is mood-only and does not alter the stored message text.
 - `new_activity` calls the normal `sendMessage(..., { skipMoodDetection: false })` path; mixed mood evidence does not create a separate Store branch.
-- `standalone_mood` calls `sendMood()`; `mood_about_last_activity` additionally passes the explicit related activity ID.
+- Any mood classification resolves against the latest same-day activity and sends its explicit ID to `sendMood()`. Without a parent, the input follows `sendMessage()`. Conversion updates both message rows and the parent notes; detached/reattach actions were removed.
 - Magic Pen commit orchestration remains in `src/store/magicPenActions.ts` and uses the parser's four segment kinds, not the ordinary classifier's internal kinds.
 - Product/score rules are owned by `docs/ACTIVITY_MOOD_AUTO_RECOGNITION.md`; current code audit is in `docs/ACTIVITY_MOOD_CLASSIFICATION_CURRENT_STATE.md`.
 
@@ -113,7 +115,7 @@
 - `loadFeedbackDashboard(owner)` 在读反馈前后检查会话。视图按账号重新挂载。仅管理员服务端接口可读，权限见 [API 说明](../../api/README.md)。
 - 提醒回执写云失败会进入 `reminder.response` outbox；相同 occurrence 只保留最新一条，联网、前台恢复或手动重试时以 `(user_id, occurrence_key)` 幂等 upsert。
 - `annotation.insert` outbox 重试使用 `upsert(onConflict: id)`，因此同一批注若已在云端存在会被视为同步成功，不再因 `annotations_pkey` 重复主键进入长期失败。
-- `mood.upsert` 重试与登录上云会先核验父 `messages`：本地消息、日期缓存、待补传 `chat.upsert` 或云端消息任一存在时均不会被误删；仅在云端检查完整且本地/云端均无父消息时，才清理确认孤立的 mood map 与 outbox。独立心情的 `messages.is_mood=true` 仍属于合法父消息。
+- `mood.upsert` 重试与登录上云会先核验父 `messages`：本地消息、日期缓存、待补传 `chat.upsert` 或云端消息任一存在时均不会被误删；仅在云端检查完整且本地/云端均无父消息时，才清理确认孤立的 mood map 与 outbox。附属心情的 `messages.is_mood=true` 仍属于合法消息。
 - `useChatStore` 现为新发消息接入显式 `syncState`：本地新消息先标记 `pending` 并立即展示，首次写库失败时进入 `chat.upsert` outbox；云端回拉/flush 成功后回写为 `synced`，本地仅在 `pending/failed` 时保留“云端不存在”的条目，避免把已被删除的消息误当成离线数据复活。
 - `useChatStore.endActivity()` 现也走同一套 `chat.upsert` durable sync：本地先把活动卡结束并标记为 `pending`，成功写云后改回 `synced`，失败则进入 outbox；同 ID 合并时，若本地 `pending/failed` 卡片的持久化字段已比云端更新（例如本地已结束、云端仍 `is_active=true`），则优先保留本地版本，避免首页刷新把刚结束的活动复活。
 - `useChatStore.updateMessageImage()` 现与其他聊天消息编辑共享 durable sync 语义：私有图片引用写入和图片清空都会先本地标记 `pending`，再通过 `chat.upsert` 落云，失败进入 outbox；本地 data URL 仅作为离线临时预览保留，必须等 `image.reupload` 产出私有对象引用 后才会上云，避免把临时 data URL 写进 `messages.image_url(_2)` 或被静默刷新用旧云端图片覆盖回来。

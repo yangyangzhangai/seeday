@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { format, isToday } from 'date-fns';
 import { NotebookPen } from 'lucide-react';
 import { EventCard } from './EventCard';
-import { MoodCard } from './MoodCard';
+import { isActivity, latestActivityFor, normalizeAttachedMoodTimeline } from '../../../lib/attachedMoodTimeline';
 import type { Message, MoodDescription } from '../../../store/useChatStore';
 import { useChatStore } from '../../../store/useChatStore';
 import { useMoodStore } from '../../../store/useMoodStore';
@@ -41,7 +41,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
     requestManualEndActivity,
     cancelManualEndActivity,
     endActivity,
-    reattachMoodToEvent,
     convertMoodToEvent,
     deleteActivity,
   } = useChatStore();
@@ -49,7 +48,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
   const setMood = useMoodStore(s => s.setMood);
 
   const { items, moodDescMap, latestRecordMessageId } = useMemo(() => {
-    const eligible = messages
+    const eligible = normalizeAttachedMoodTimeline(messages)
       .filter(m => m.mode === 'record' && m.type === 'text')
       .sort((a, b) => a.timestamp - b.timestamp);
 
@@ -60,7 +59,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
       }
     }
 
-    const items = eligible.filter(m => !m.isMood || m.detached === true);
+    const items = eligible.filter(isActivity);
     const latestRecordMessageId = eligible.length > 0 ? eligible[eligible.length - 1].id : null;
     return { items, moodDescMap, latestRecordMessageId };
   }, [messages]);
@@ -105,8 +104,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
           boxShadow: '0 0 9px rgba(178,214,128,0.30), 0 0 16px rgba(206,228,172,0.20)' }} />
 
         {items.map((msg, index) => {
-          const isMoodCard = msg.isMood && msg.detached;
-          const allowReclassify = msg.id === latestRecordMessageId;
+          const allowReclassify = msg.id === latestRecordMessageId && Boolean(latestActivityFor(items, msg.timestamp, msg.id));
           const cardReadonly = !isToday(selectedDate);
           const timeLabel = format(msg.timestamp, 'HH:mm');
           const hasImages = Boolean(msg.imageUrl || msg.imageUrl2);
@@ -158,17 +156,6 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
 
               {/* Card */}
               <div style={{ flex: 1, minWidth: 0, position: 'relative', zIndex: 1 }}>
-                {isMoodCard ? (
-                  <MoodCard
-                    message={msg}
-                    onReturnToEvent={id => void reattachMoodToEvent(id)}
-                    onConvertToEvent={id => void convertMoodToEvent(id)}
-                    onDelete={id => void deleteActivity(id)}
-                    onMoodClick={onMoodClick}
-                    onStardustSelect={onStardustSelect}
-                    readonly={cardReadonly}
-                  />
-                ) : (
                   <EventCard
                     message={msg}
                     moodDescriptions={moodDescMap.get(msg.id) || []}
@@ -176,14 +163,13 @@ export const TimelineView: React.FC<TimelineViewProps> = ({
                     onRequestEndActivity={requestManualEndActivity}
                     onCancelEndActivity={cancelManualEndActivity}
                     pendingManualEnd={Boolean(pendingManualEnds[msg.id])}
-                    onConvertMood={() => {/* handled inside EventCard */}}
+                    onConvertMood={id => void convertMoodToEvent(id)}
                     onMoodClick={onMoodClick}
                     onStardustSelect={onStardustSelect}
                     onDelete={id => void deleteActivity(id)}
                     allowConvertToMood={allowReclassify}
                     readonly={cardReadonly}
                   />
-                )}
               </div>
             </div>
           );

@@ -1,3 +1,4 @@
+import { normalizeAttachedMoodTimeline } from '../lib/attachedMoodTimeline';
 import { getLocalDateString } from './chatHelpers';
 import {
   finalizeCrossDayOngoingMessages,
@@ -43,12 +44,12 @@ export function mergePersistedChatState(
     return merged;
   }
 
-  merged.messages = reconciledMessages;
+  merged.messages = normalizeAttachedMoodTimeline(reconciledMessages);
   const cachedToday = merged.dateCache[todayStr];
   if (Array.isArray(cachedToday)) {
     merged.dateCache = {
       ...merged.dateCache,
-      [todayStr]: reconcileConcurrentOngoingMessages(cachedToday).messages,
+      [todayStr]: normalizeAttachedMoodTimeline(reconcileConcurrentOngoingMessages(cachedToday).messages),
     };
   }
   merged.currentDateStr = persisted.currentDateStr ?? todayStr;

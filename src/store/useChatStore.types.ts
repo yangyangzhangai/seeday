@@ -1,6 +1,6 @@
 import type { ActivityRecordType, ActivityType } from '../lib/activityType';
 import type { AnnotationEvent, AnnotationEventType } from '../types/annotation';
-import type { LiveInputClassification } from '../services/input/types';
+import type { RecordInputClassification } from '../services/input/types';
 
 export type MessageType = 'text' | 'system' | 'ai';
 export type MessageSyncState = 'pending' | 'synced' | 'failed';
@@ -54,7 +54,6 @@ export interface ChatState {
   pendingManualEnds: Record<string, number>;
   lastActivityTime: number | null;
   lastFetchedAt?: number | null;
-  isMoodMode: boolean;
   isLoading: boolean;
   hasInitialized: boolean;
   oldestLoadedDate: string | null;
@@ -79,7 +78,7 @@ export interface ChatState {
   sendAutoRecognizedInput: (
     content: string,
     options?: Pick<SendMessageOptions, 'skipTimingEnd'>,
-  ) => Promise<LiveInputClassification | null>;
+  ) => Promise<RecordInputClassification | null>;
   reclassifyRecentInput: (messageId: string, nextKind: 'activity' | 'mood') => Promise<void>;
   insertActivity: (prevId: string | null, nextId: string | null, content: string, startTime: number, endTime: number) => Promise<void>;
   updateActivity: (
@@ -100,7 +99,5 @@ export interface ChatState {
   setHasInitialized: (value: boolean) => void;
   clearHistory: () => Promise<void>;
   attachStardustToMessage: (messageId: string, stardustId: string, stardustEmoji: string) => void;
-  detachMoodFromEvent: (eventId: string, moodMsgId: string) => void;
-  reattachMoodToEvent: (moodMsgId: string) => Promise<void>;
   convertMoodToEvent: (moodMsgId: string) => Promise<void>;
 }

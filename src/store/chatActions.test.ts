@@ -25,16 +25,16 @@ describe('sendAutoRecognizedInputFlow sentence-level regression', () => {
     resetLiveInputTelemetry();
   });
 
-  it('classifies standalone mood and dispatches to sendMood', async () => {
+  it('records a mood-only first input as an activity', async () => {
     const sendMessage = vi.fn(async () => 'msg-1');
     const sendMood = vi.fn(async () => 'mood-1');
 
     const result = await sendAutoRecognizedInputFlow('好累', [], sendMessage, sendMood);
 
-    expect(result?.classification.kind).toBe('mood');
-    expect(result?.classification.internalKind).toBe('standalone_mood');
-    expect(sendMood).toHaveBeenCalledWith('好累', undefined);
-    expect(sendMessage).not.toHaveBeenCalled();
+    expect(result?.classification.kind).toBe('activity');
+    expect(result?.classification.internalKind).toBe('new_activity');
+    expect(sendMessage).toHaveBeenCalledWith('好累', undefined, { skipMoodDetection: false });
+    expect(sendMood).not.toHaveBeenCalled();
   });
 
   it('classifies new activity and dispatches to sendMessage', async () => {
@@ -78,15 +78,15 @@ describe('sendAutoRecognizedInputFlow sentence-level regression', () => {
     expect(sendMood).not.toHaveBeenCalled();
   });
 
-  it('routes mixed text to standalone mood when mood score wins', async () => {
+  it('records mixed text as an activity when no parent exists', async () => {
     const sendMessage = vi.fn(async () => 'activity-2');
     const sendMood = vi.fn(async () => 'mood-2');
 
     const result = await sendAutoRecognizedInputFlow('写完报告了，终于松口气', [], sendMessage, sendMood);
 
-    expect(result?.classification.internalKind).toBe('standalone_mood');
-    expect(sendMood).toHaveBeenCalledWith('写完报告了，终于松口气', undefined);
-    expect(sendMessage).not.toHaveBeenCalled();
+    expect(result?.classification.internalKind).toBe('new_activity');
+    expect(sendMessage).toHaveBeenCalledWith('写完报告了，终于松口气', undefined, { skipMoodDetection: false });
+    expect(sendMood).not.toHaveBeenCalled();
   });
 
   it('classifies mood_about_last_activity with recent context sentence', async () => {
@@ -114,7 +114,7 @@ describe('sendAutoRecognizedInputFlow sentence-level regression', () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it('routes standalone_mood to ongoing activity via explicit relatedActivityId only', async () => {
+  it('attaches mood to ongoing activity', async () => {
     const now = Date.now();
     const messages: Message[] = [
       {
@@ -132,13 +132,13 @@ describe('sendAutoRecognizedInputFlow sentence-level regression', () => {
 
     const result = await sendAutoRecognizedInputFlow('好累', messages, sendMessage, sendMood);
 
-    expect(result?.classification.internalKind).toBe('standalone_mood');
+    expect(result?.classification.internalKind).toBe('mood_about_last_activity');
     expect(result?.classification.relatedActivityId).toBe('a-ongoing');
     expect(sendMood).toHaveBeenCalledWith('好累', { relatedActivityId: 'a-ongoing' });
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it('does not fallback standalone_mood attach to ended activity', async () => {
+  it('attaches mood to the latest ended activity on the same day', async () => {
     const now = Date.now();
     const messages: Message[] = [
       {
@@ -156,9 +156,9 @@ describe('sendAutoRecognizedInputFlow sentence-level regression', () => {
 
     const result = await sendAutoRecognizedInputFlow('好累', messages, sendMessage, sendMood);
 
-    expect(result?.classification.internalKind).toBe('standalone_mood');
-    expect(result?.classification.relatedActivityId).toBeUndefined();
-    expect(sendMood).toHaveBeenCalledWith('好累', undefined);
+    expect(result?.classification.internalKind).toBe('mood_about_last_activity');
+    expect(result?.classification.relatedActivityId).toBe('a-ended');
+    expect(sendMood).toHaveBeenCalledWith('好累', { relatedActivityId: 'a-ended' });
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
@@ -245,9 +245,18 @@ describe('buildRecentReclassifyResult timeline repair regression', () => {
     expect(latest?.isMood).toBe(true);
     expect(latest?.activityType).toBe('mood');
     expect(latest?.isActive).toBe(false);
-    expect(latest?.detached).toBe(true);
+    expect(latest?.detached).toBe(false);
+    expect(previous?.moodDescriptions?.map(note => note.id)).toEqual(['activity-2']);
     expect(previous?.duration).toBeUndefined();
     expect(previous?.isActive).toBe(true);
+  });
+
+  it('refuses to convert the only activity or attach it to yesterday', () => {
+    const now = new Date(2026, 11, 20, 10).getTime();
+    const today: Message = { id: 'today', timestamp: now, content: 'tired', mode: 'record', type: 'text' };
+    const yesterday = { ...today, id: 'yesterday', timestamp: now - 86_400_000 };
+    expect(buildRecentReclassifyResult([today], 'today', 'mood', {})).toBeNull();
+    expect(buildRecentReclassifyResult([yesterday, today], 'today', 'mood', {})).toBeNull();
   });
 
   it('returns null when target is not latest message', () => {

@@ -39,7 +39,6 @@ function resetChatStore(messages: Message[] = []) {
     messages,
     pendingManualEnds: {},
     lastActivityTime: null,
-    isMoodMode: false,
     isLoading: false,
     hasInitialized: true,
     oldestLoadedDate: null,

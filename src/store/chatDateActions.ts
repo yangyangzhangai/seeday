@@ -1,4 +1,5 @@
 // DOC-DEPS: src/store/README.md -> src/features/chat/README.md
+import { normalizeAttachedMoodTimeline } from '../lib/attachedMoodTimeline';
 import type { StoreApi } from 'zustand';
 import { getSupabaseSession } from '../lib/supabase-utils';
 import { supabase } from '../api/supabase';
@@ -38,7 +39,7 @@ export async function loadChatDate(
   date: string, get: () => ChatState, set: StoreApi<ChatState>['setState'], silent: boolean,
 ): Promise<void> {
   const current = captureStorageGuard();
-  const cached = get().dateCache[date] ?? [];
+  const cached = normalizeAttachedMoodTimeline(get().dateCache[date] ?? []);
   if (!silent) {
     set({ messages: cached, activeViewDateStr: date });
     if (cached.length) {
@@ -51,9 +52,10 @@ export async function loadChatDate(
   const local = get().dateCache[date] ?? [];
   const { mergedMessages, changed } = mergeCloudMessagesWithLocal(cloud, local);
   if (silent && !changed) return;
-  hydrateMissingMoods(mergedMessages);
+  const attached = normalizeAttachedMoodTimeline(mergedMessages);
+  hydrateMissingMoods(attached);
   set(state => ({
-    messages: state.activeViewDateStr === date ? mergedMessages : state.messages,
-    dateCache: pruneDateCache({ ...state.dateCache, [date]: mergedMessages }),
+    messages: state.activeViewDateStr === date ? attached : state.messages,
+    dateCache: pruneDateCache({ ...state.dateCache, [date]: attached }),
   }));
 }

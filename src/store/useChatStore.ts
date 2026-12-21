@@ -1,4 +1,5 @@
 // DOC-DEPS: LLM.md -> docs/PROJECT_MAP.md -> src/features/chat/README.md
+import { latestActivityFor, normalizeAttachedMoodTimeline, sameRecordDay } from '../lib/attachedMoodTimeline';
 import { loadChatDate } from './chatDateActions';
 import { captureStorageGuard } from './storageScope';
 import { create } from 'zustand';
@@ -65,7 +66,6 @@ export const useChatStore = create<ChatState>()(
       pendingManualEnds: {},
       lastActivityTime: null,
       lastFetchedAt: null,
-      isMoodMode: false,
       isLoading: false,
       hasInitialized: false,
       oldestLoadedDate: null,
@@ -87,7 +87,7 @@ export const useChatStore = create<ChatState>()(
           );
           const { messages: reconciledMessages } = reconcileConcurrentOngoingMessages(finalizedMessages);
           set({
-            messages: reconciledMessages,
+            messages: normalizeAttachedMoodTimeline(reconciledMessages),
             currentDateStr: getLocalDateString(new Date(nowMs)),
             hasInitialized: true,
           });
@@ -194,7 +194,7 @@ export const useChatStore = create<ChatState>()(
 
           const viewingHistory = !!get().activeViewDateStr && get().activeViewDateStr !== todayStr;
           const local = viewingHistory ? get().dateCache[todayStr] ?? [] : get().messages;
-          const merged = mergeCloudMessagesWithLocal(messages, local).mergedMessages;
+          const merged = normalizeAttachedMoodTimeline(mergeCloudMessagesWithLocal(messages, local).mergedMessages);
           const reconciliation = reconcileConcurrentOngoingMessages(merged);
           const mergedMessages = reconciliation.messages;
           reconciliation.finalized.forEach(({ id, duration }) => {
@@ -251,7 +251,7 @@ export const useChatStore = create<ChatState>()(
           if (!stillCurrent() || get().activeViewDateStr !== view) return;
           if (error) throw error;
 
-          const olderMessages = filterLegacyChatRows(data || []).map(mapDbRowToMessage);
+          const olderMessages = normalizeAttachedMoodTimeline(filterLegacyChatRows(data || []).map(mapDbRowToMessage));
 
           set(state => ({
             messages: [...olderMessages, ...state.messages],
@@ -295,7 +295,7 @@ export const useChatStore = create<ChatState>()(
         // single-day cache entry stored under the same start-date key.
         const rangeIsOneDay = end.getTime() - start.getTime() <= 24 * 60 * 60 * 1000 + 1;
         const cached = rangeIsOneDay ? get().dateCache[dateStr] : undefined;
-        if (cached) return cached;
+        if (cached) return normalizeAttachedMoodTimeline(cached);
 
         const session = await getSupabaseSession();
         if (!stillCurrent(session?.user.id)) return [];
@@ -318,7 +318,7 @@ export const useChatStore = create<ChatState>()(
             return [];
           }
 
-          return filterLegacyChatRows(data || []).map(mapDbRowToMessage);
+          return normalizeAttachedMoodTimeline(filterLegacyChatRows(data || []).map(mapDbRowToMessage));
         } catch (e) {
           import.meta.env.DEV && console.error('[getMessagesForDateRange] network error', e);
           return [];
@@ -544,8 +544,18 @@ export const useChatStore = create<ChatState>()(
 
         const session = await getSupabaseSession();
         if (!stillCurrent(session?.user.id)) return;
-        if (session) {
+        try {
+          if (!session) throw new Error('Offline');
           await persistReclassifiedMessages(session.user.id, result.patches);
+        } catch {
+          if (!stillCurrent()) return;
+          for (const patch of result.patches) {
+            const message = get().messages.find(item => item.id === patch.id);
+            if (message) {
+              useOutboxStore.getState().enqueue({ kind: 'chat.upsert', payload: { message } });
+              set(state => applyChatMessageSyncState(state, message.id, 'pending'));
+            }
+          }
         }
       },
 
@@ -795,7 +805,12 @@ export const useChatStore = create<ChatState>()(
       sendMood: async (content: string, options?: { relatedActivityId?: string }) => {
         const stillCurrent = captureStorageGuard();
         const now = Date.now();
-        const relatedActivityId = options?.relatedActivityId;
+        const messages = normalizeAttachedMoodTimeline(get().messages);
+        const explicit = messages.find(m => m.id === options?.relatedActivityId && !m.isMood && m.mode === 'record'
+          && m.type === 'text' && sameRecordDay(m.timestamp, now) && m.timestamp <= now);
+        const latestEvent = explicit ?? latestActivityFor(messages, now);
+        if (!latestEvent) return get().sendMessage(content, now);
+        const relatedActivityId = latestEvent.id;
         const newMessage: Message = {
           id: uuidv4(),
           content,
@@ -808,33 +823,13 @@ export const useChatStore = create<ChatState>()(
           syncState: 'pending',
           syncError: null,
         };
-        const { messages } = get();
-        const latestEvent = [...messages]
-          .filter(m => !m.isMood && m.mode === 'record')
-          .sort((a, b) => b.timestamp - a.timestamp)[0];
-        const { toLocalDateStr } = await import('../lib/dateUtils');
-        const isCrossDay = !latestEvent ||
-          toLocalDateStr(new Date(now)) !== toLocalDateStr(new Date(latestEvent.timestamp));
-
         set(state => {
-          if (isCrossDay) {
-            const detachedMessage = { ...newMessage, detached: true };
-            const dateStr = getLocalDateString(new Date(detachedMessage.timestamp));
-            const nextMessages = [...state.messages, detachedMessage];
-            return {
-              messages: nextMessages,
-              dateCache: pruneDateCache({
-                ...state.dateCache,
-                [dateStr]: projectMessagesForDate(nextMessages, dateStr),
-              }),
-            };
-          }
           const newDesc: MoodDescription = {
             id: newMessage.id,
             content,
             timestamp: now,
           };
-          const nextMessages = state.messages
+          const nextMessages = messages
             .map(m =>
               m.id === latestEvent.id
                 ? { ...m, moodDescriptions: [...(m.moodDescriptions || []), newDesc] }
@@ -874,16 +869,18 @@ export const useChatStore = create<ChatState>()(
           if (!session) {
             useOutboxStore.getState().enqueue({
               kind: 'chat.upsert',
-              payload: { message: isCrossDay ? { ...newMessage, detached: true } : newMessage },
+              payload: { message: newMessage },
               consecutiveFailures: 0,
             });
+            const parent = get().messages.find(m => m.id === latestEvent.id);
+            if (parent) useOutboxStore.getState().enqueue({ kind: 'chat.upsert', payload: { message: parent } });
             return;
           }
           const moodMessageToPersist = get().messages.find((message) => message.id === newMessage.id)
-            ?? (isCrossDay ? { ...newMessage, detached: true } : newMessage);
-          await persistMessageToSupabase(moodMessageToPersist, session.user.id, true);
+            ?? (newMessage);
+          await persistMessageToSupabase(moodMessageToPersist, session.user.id);
           if (!stillCurrent()) return;
-          if (!isCrossDay && latestEvent) {
+          if (latestEvent) {
             const updated = get().messages.find(m => m.id === latestEvent.id);
             if (updated) await persistMessageToSupabase(updated, session.user.id);
           }
@@ -894,9 +891,11 @@ export const useChatStore = create<ChatState>()(
           });
           useOutboxStore.getState().enqueue({
             kind: 'chat.upsert',
-            payload: { message: isCrossDay ? { ...newMessage, detached: true } : newMessage },
+            payload: { message: get().messages.find(message => message.id === newMessage.id) ?? newMessage },
             consecutiveFailures: 0,
           });
+          const parent = get().messages.find(m => m.id === latestEvent.id);
+          if (parent) useOutboxStore.getState().enqueue({ kind: 'chat.upsert', payload: { message: parent } });
           set((state) => applyChatMessageSyncState(
             state as ChatState,
             newMessage.id,
@@ -937,7 +936,6 @@ export const useChatStore = create<ChatState>()(
       },
       partialize: (state) => ({
         messages: state.messages,
-        isMoodMode: state.isMoodMode,
         lastActivityTime: state.lastActivityTime,
         lastFetchedAt: state.lastFetchedAt,
         currentDateStr: state.currentDateStr,

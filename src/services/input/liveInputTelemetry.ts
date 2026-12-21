@@ -1,18 +1,18 @@
 // DOC-DEPS: LLM.md -> docs/ACTIVITY_MOOD_AUTO_RECOGNITION.md -> src/features/chat/README.md
-import type { InternalLiveInputKind, LiveInputClassification } from './types';
+import type { RecordInputKind, RecordInputClassification } from './types';
 
 type ReclassifyKey = `${'activity' | 'mood'}->${'activity' | 'mood'}`;
 
 export interface LiveInputTelemetrySnapshot {
   autoRecognizedTotal: number;
-  classificationByInternalKind: Record<InternalLiveInputKind, number>;
+  classificationByInternalKind: Record<RecordInputKind, number>;
   correctionByPath: Record<ReclassifyKey, number>;
   topReasons: Array<{ reason: string; count: number }>;
 }
 
 interface LiveInputTelemetryState {
   autoRecognizedTotal: number;
-  classificationByInternalKind: Record<InternalLiveInputKind, number>;
+  classificationByInternalKind: Record<RecordInputKind, number>;
   correctionByPath: Record<ReclassifyKey, number>;
   reasonCounts: Record<string, number>;
 }
@@ -21,7 +21,6 @@ const INITIAL_STATE: LiveInputTelemetryState = {
   autoRecognizedTotal: 0,
   classificationByInternalKind: {
     new_activity: 0,
-    standalone_mood: 0,
     mood_about_last_activity: 0,
   },
   correctionByPath: {
@@ -40,7 +39,7 @@ let state: LiveInputTelemetryState = {
   reasonCounts: {},
 };
 
-export function recordLiveInputClassification(classification: LiveInputClassification): void {
+export function recordLiveInputClassification(classification: RecordInputClassification): void {
   state.autoRecognizedTotal += 1;
   state.classificationByInternalKind[classification.internalKind] += 1;
   const reasonCodes = Array.from(new Set([
