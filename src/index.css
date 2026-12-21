@@ -329,6 +329,33 @@ html.keyboard-open .app-bottom-nav {
   display: none;
 }
 
+[data-diary-scroll] [data-diary-editor] {
+  min-height: 128px;
+  overflow-y: hidden;
+}
+
+html.keyboard-open [data-diary-scroll] [data-diary-editor]:focus {
+  min-height: min(128px, var(--diary-max-height, 128px));
+  max-height: var(--diary-max-height, none);
+  overflow-y: auto;
+}
+
+html.keyboard-open [data-diary-detail]:focus-within {
+  padding-bottom: var(--diary-overlap, 0px);
+}
+
+.diary-observation {
+  flex: 2;
+}
+
+html.keyboard-open [data-diary-detail]:focus-within .diary-observation {
+  flex: 0 1 25%;
+}
+
+html.keyboard-open [data-compact-editor]:focus-within .diary-date-row {
+  display: none;
+}
+
 html.profile-sheet-open .app-bottom-nav,
 body.profile-sheet-open .app-bottom-nav {
   display: none;

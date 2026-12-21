@@ -224,6 +224,8 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
   const updateReport = useReportStore((state) => state.updateReport);
   const currentDay = format(new Date(), 'yyyy-MM-dd');
   const pagesRef = useRef<HTMLDivElement | null>(null);
+  const diaryEditorRef = useRef<HTMLTextAreaElement | null>(null);
+  const closingEditor = useRef(false);
   const [activePage, setActivePage] = useState(initialPage ?? 0);
   const [diaryActionHint, setDiaryActionHint] = useState<string | null>(null);
   const [isDiaryGenerating, setIsDiaryGenerating] = useState(false);
@@ -401,6 +403,10 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
 
   const handleMyDiarySave = useCallback(async () => {
     if (!isMyDiaryEditable) return;
+    closingEditor.current = true;
+    diaryEditorRef.current?.blur();
+    closingEditor.current = false;
+    setIsMyDiaryEditing(false);
     setIsMyDiarySaving(true);
     try {
       await persistMyDiaryNote();
@@ -408,7 +414,6 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
       if (latest && latest.userNote === editableMyDiaryText) showSaveSuccess();
     } finally {
       setIsMyDiarySaving(false);
-      setIsMyDiaryEditing(false);
     }
   }, [isMyDiaryEditable, persistMyDiaryNote, selectedReport, editableMyDiaryText]);
 
@@ -718,7 +723,7 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
             </div>
           </div>
 
-          <div className="diary-page-entry-hint relative w-full h-full shrink-0 flex flex-col overflow-hidden" style={{ background: '#FFFFFF', scrollSnapAlign: 'start' }}>
+          <div data-diary-detail className="diary-page-entry-hint relative w-full h-full shrink-0 flex flex-col overflow-hidden" style={{ background: '#FFFFFF', scrollSnapAlign: 'start' }}>
             <ReportDetailPageHeader
               activePage={activePage}
               date={dateLabel}
@@ -734,7 +739,7 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
             />
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', paddingBottom: '12px', paddingLeft: '16px', paddingRight: '16px', overflow: 'hidden', minHeight: 0 }}>
               <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' }}>
-                <div style={{ flex: 2, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                <div className="diary-observation" style={{ minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                   <div className="app-body font-bold" style={{ flexShrink: 0, padding: '1px 0' }}>{copy.sectionObservation}</div>
 
                   <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', paddingRight: 8 }}>
@@ -822,6 +827,8 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
                   <div className="app-body font-bold" style={{ flexShrink: 0, padding: '1px 0' }}>{copy.sectionMyDiary}</div>
                   <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
                     <textarea
+                      data-diary-editor
+                      ref={diaryEditorRef}
                       readOnly={!isMyDiaryEditable}
                       value={isMyDiaryEditable ? editableMyDiaryText : myDiaryText}
                       onChange={(event) => {
@@ -833,7 +840,7 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
                         setIsMyDiaryEditing(true);
                       }}
                       onBlur={() => {
-                        if (!isMyDiaryEditable || !isMyDiaryEditing) return;
+                        if (closingEditor.current || !isMyDiaryEditable || !isMyDiaryEditing) return;
                         void persistMyDiaryNote();
                         setIsMyDiaryEditing(false);
                       }}
@@ -849,7 +856,7 @@ export const ReportDetailModal: React.FC<ReportDetailModalProps> = ({
                         background: 'transparent',
                         lineHeight: '18px',
                         color: myDiaryText === copy.diaryPlaceholder ? '#C8C8C0' : '#1A1A1A',
-                        padding: '0 4px 0 2px',
+                        padding: isMyDiaryEditing ? '0 4px 36px 2px' : '0 4px 0 2px',
                         margin: 0,
                         fontFamily: 'inherit',
                         boxSizing: 'border-box',

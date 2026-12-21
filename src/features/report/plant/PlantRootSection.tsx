@@ -86,35 +86,16 @@ export const PlantRootSection: React.FC<PlantRootSectionProps> = ({
   const pendingDiaryReportIdRef = useRef<string | null>(null);
   const isClosingDiaryEditorRef = useRef(false);
   const plantActionsRef = useRef<HTMLDivElement | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const diaryTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const diarySaveButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  const resizeDiaryTextarea = useCallback((target?: HTMLTextAreaElement | null) => {
-    const el = target ?? diaryTextareaRef.current;
+  React.useLayoutEffect(() => {
+    const el = diaryTextareaRef.current;
     if (!el) return;
+    const previousScroll = el.scrollTop;
     el.style.height = 'auto';
     el.style.height = `${Math.max(128, el.scrollHeight)}px`;
-  }, []);
-
-  const ensureDiaryEditorAboveKeyboard = useCallback(() => {
-    if (!isDiaryEditing) return;
-    const scrollEl = scrollContainerRef.current;
-    const textEl = diaryTextareaRef.current;
-    if (!scrollEl || !textEl) return;
-
-    const rootStyle = window.getComputedStyle(document.documentElement);
-    const keyboardHeight = Number.parseFloat(rootStyle.getPropertyValue('--keyboard-height') || '0') || 0;
-    const safeBottom = window.innerHeight - keyboardHeight - 12;
-
-    const textRect = textEl.getBoundingClientRect();
-    const saveRect = diarySaveButtonRef.current?.getBoundingClientRect() ?? null;
-    const blockedBottom = Math.max(textRect.bottom, saveRect?.bottom ?? textRect.bottom);
-    const overflow = blockedBottom - safeBottom;
-    if (overflow > 0) {
-      scrollEl.scrollTop += overflow + 8;
-    }
-  }, [isDiaryEditing]);
+    el.scrollTop = previousScroll;
+  }, [myDiaryText]);
 
   const todayDailyReport = useMemo(
     () => reports.find((report) => report.type === 'daily' && isSameDay(new Date(report.date), new Date())) ?? null,
@@ -127,8 +108,12 @@ export const PlantRootSection: React.FC<PlantRootSectionProps> = ({
   useEffect(() => {
     const reportId = todayDailyReport?.id ?? null;
     if (activeDiaryReportIdRef.current === reportId) return;
+    const firstReport = !activeDiaryReportIdRef.current && reportId;
     activeDiaryReportIdRef.current = reportId;
-    if (reportId) pendingDiaryReportIdRef.current = reportId;
+    pendingDiaryReportIdRef.current = reportId;
+    // First autosave creates today's report while the user is still typing.
+    // Keep the live draft, keyboard clearance and save button in that case.
+    if (firstReport && isDiaryEditing && diaryTextareaRef.current === document.activeElement) return;
     const reportNote = todayDailyReport?.userNote ?? '';
     setMyDiaryText((prev) => {
       if (prev.trim().length > 0 && reportNote.trim().length === 0) return prev;
@@ -136,23 +121,11 @@ export const PlantRootSection: React.FC<PlantRootSectionProps> = ({
     });
     setIsDiaryEditing(false);
     setIsDiarySaving(false);
-  }, [todayDailyReport?.id, todayDailyReport?.userNote]);
+  }, [todayDailyReport?.id, todayDailyReport?.userNote, isDiaryEditing]);
 
   useEffect(() => {
     onDiaryDraftChange?.(myDiaryText);
   }, [myDiaryText, onDiaryDraftChange]);
-
-  useEffect(() => {
-    resizeDiaryTextarea();
-  }, [myDiaryText, resizeDiaryTextarea]);
-
-  useEffect(() => {
-    if (!isDiaryEditing) return;
-    const timerId = window.setTimeout(() => {
-      ensureDiaryEditorAboveKeyboard();
-    }, 140);
-    return () => window.clearTimeout(timerId);
-  }, [ensureDiaryEditorAboveKeyboard, isDiaryEditing, myDiaryText]);
 
   const persistDiaryNote = useCallback(async () => {
     if (!isMyDiaryEditable) return;
@@ -182,6 +155,10 @@ export const PlantRootSection: React.FC<PlantRootSectionProps> = ({
 
   const handleDiarySave = useCallback(async () => {
     if (!isMyDiaryEditable) return;
+    isClosingDiaryEditorRef.current = true;
+    void dismissKeyboard(diaryTextareaRef.current);
+    isClosingDiaryEditorRef.current = false;
+    setIsDiaryEditing(false);
     setIsDiarySaving(true);
     try {
       await persistDiaryNote();
@@ -189,13 +166,7 @@ export const PlantRootSection: React.FC<PlantRootSectionProps> = ({
       const latest = useReportStore.getState().reports.find(item => item.id === id);
       if (latest && latest.userNote === myDiaryText) showSaveSuccess();
     } finally {
-      isClosingDiaryEditorRef.current = true;
       setIsDiarySaving(false);
-      setIsDiaryEditing(false);
-      window.setTimeout(() => {
-        void dismissKeyboard(diaryTextareaRef.current);
-        isClosingDiaryEditorRef.current = false;
-      }, 0);
     }
   }, [isMyDiaryEditable, persistDiaryNote, todayDailyReport, myDiaryText]);
 
@@ -419,7 +390,7 @@ export const PlantRootSection: React.FC<PlantRootSectionProps> = ({
 
   return (
     /* Keep root visualization full-size; diary area is reachable by scrolling down. */
-    <div ref={scrollContainerRef} className="app-scroll-container h-full relative">
+    <div data-diary-scroll className="app-scroll-container h-full relative">
 
       {/* Reserve first-view space for the plant action and My Diary heading. */}
       <div
@@ -554,18 +525,16 @@ export const PlantRootSection: React.FC<PlantRootSectionProps> = ({
         <h3 className="app-body font-bold" style={{ color: '#334155' }}>{t('report_my_diary')}</h3>
         <div className="mt-2">
           <textarea
+            data-diary-editor
             ref={diaryTextareaRef}
             value={myDiaryText}
             onChange={(event) => {
               if (!isMyDiaryEditable) return;
               setMyDiaryText(event.target.value);
-              resizeDiaryTextarea(event.currentTarget);
-              window.setTimeout(() => ensureDiaryEditorAboveKeyboard(), 0);
             }}
             onFocus={() => {
               if (!isMyDiaryEditable) return;
               setIsDiaryEditing(true);
-              window.setTimeout(() => ensureDiaryEditorAboveKeyboard(), 140);
             }}
             onBlur={() => {
               if (!isMyDiaryEditable) return;
@@ -577,12 +546,11 @@ export const PlantRootSection: React.FC<PlantRootSectionProps> = ({
             readOnly={!isMyDiaryEditable}
             placeholder={t('report_diary_placeholder')}
             className="app-form-text w-full resize-none border-0 border-b border-slate-300/60 bg-transparent px-0 py-1 leading-6 outline-none transition focus:border-[#8FAF92]"
-            style={{ minHeight: 128, color: isMyDiaryEditable ? '#334155' : '#94A3B8', overflowY: 'hidden' }}
+            style={{ color: isMyDiaryEditable ? '#334155' : '#94A3B8' }}
           />
           {isDiaryEditing && isMyDiaryEditable ? (
             <div className="mt-2 flex justify-end">
               <button
-                ref={diarySaveButtonRef}
                 type="button"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => { void handleDiarySave(); }}

@@ -83,7 +83,7 @@ export function ReportDetailPageHeader({
         )}
       </div>
 
-      <div className="px-4 pt-3">
+      <div className="diary-date-row px-4 pt-3">
         <h1
           className="app-body mb-2 text-center font-medium text-[#1A1A1A]"
           style={{ fontFamily: 'Abhaya Libre, serif' }}

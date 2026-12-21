@@ -193,7 +193,10 @@ public class SeedayAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
 public class SeedayKeyboardPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "SeedayKeyboard"
     public let jsName = "SeedayKeyboard"
-    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "hide", returnType: CAPPluginReturnPromise)]
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "hide", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "restoreViewport", returnType: CAPPluginReturnPromise)
+    ]
 
     public override func load() {
         let center = NotificationCenter.default
@@ -216,13 +219,25 @@ public class SeedayKeyboardPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // Focus can pan the outer WKWebView even with touch scrolling disabled.
+    // Keep Capacitor's delegate and the web content's own scroll positions intact.
+    @objc func restoreViewport(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { [weak self] in
+            defer { call.resolve() }
+            guard let scroll = self?.bridge?.webView?.scrollView,
+                  !scroll.isScrollEnabled, scroll.zoomScale == 1,
+                  scroll.contentOffset != .zero else { return }
+            scroll.setContentOffset(.zero, animated: false)
+        }
+    }
+
     @objc private func keyboardFrameChanged(_ notification: Notification) {
         guard let view = bridge?.webView,
               let window = view.window,
               let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         let overlap = view.bounds.intersection(view.convert(frame, from: window.screen.coordinateSpace))
         let height = !overlap.isNull && overlap.maxY >= view.bounds.maxY - 1 ? overlap.height : 0
-        notifyListeners("keyboardHeightChanged", data: ["height": height])
+        notifyListeners("keyboardHeightChanged", data: ["height": height, "viewHeight": view.bounds.height])
     }
 
     @objc private func keyboardHidden(_ notification: Notification) {
